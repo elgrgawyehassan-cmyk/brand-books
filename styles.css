@@ -202,3 +202,19 @@ textarea{min-height:64px;resize:vertical}
   .rp-band{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .rp-sec{break-inside:avoid}
 }
+
+/* ===== المساعد ===== */
+.fab{position:fixed;left:16px;bottom:84px;width:54px;height:54px;border-radius:50%;background:var(--ink);color:#fff;border:none;
+  display:grid;place-items:center;box-shadow:0 12px 26px rgba(0,0,0,.25);z-index:40;font-size:21px;line-height:1}
+.fab:active{transform:scale(.96)}
+.as-log{max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 6px}
+.as-msg{max-width:88%;padding:9px 12px;border-radius:16px;font-size:13px;line-height:1.6}
+.as-msg.me{align-self:flex-start;background:var(--ink);color:#fff}
+.as-msg.bot{align-self:flex-end;background:#f2f4ec;color:var(--ink)}
+.as-img{max-width:100%;border-radius:12px;margin-bottom:6px;display:block}
+.as-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;margin-top:8px}
+.as-card-h{font-weight:800;font-size:12.5px;margin-bottom:7px;color:var(--ink)}
+.as-card-a{display:flex;gap:8px;margin-top:10px}
+.as-bar{display:flex;gap:8px;align-items:center;margin-top:10px}
+.as-bar input{flex:1;border:1px solid var(--line);border-radius:14px;padding:11px 12px;font:inherit;font-size:13px;background:#fafbf6}
+.as-icon{width:44px;height:44px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:19px}

@@ -15,6 +15,7 @@ function buildReport() {
   const inR = (d) => d && d >= from && d <= to;
   const delivered = S.orders.filter(o => !!o.delivered_date && inR(o.delivered_date));
   const returned = S.orders.filter(o => o.status === 'returned' && inR(o.returned_date));
+  const cancelled = S.orders.filter(o => o.status === 'cancelled' && inR((o.created_at || '').slice(0, 10)));
   const dispatched = S.orders.filter(o => inR(o.dispatch_date));
   const gross = delivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
   const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
@@ -22,6 +23,7 @@ function buildReport() {
   const sales = gross - returnsValue;
   const pieces = delivered.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const retPieces = returned.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  const cancelPieces = cancelled.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const rate = (delivered.length + returned.length) ? (returned.length / (delivered.length + returned.length) * 100) : 0;
   const sm = stockMap();
   const settleRows = S.settlements.filter(s => (s.period_to || '') >= from && (s.period_from || '') <= to).map(s => {
@@ -29,7 +31,16 @@ function buildReport() {
     return { carrier: carrierName(s.carrier_id), from: s.period_from, to: s.period_to, count: r.orders.length, expected: r.expected, received: n(s.amount_received), diff: n(s.amount_received) - r.expected };
   });
   const openDelivered = S.orders.filter(o => !!o.delivered_date && !o.settlement_id && inR(o.delivered_date));
-  return { from, to, label, delivered, returned, dispatched, gross, returnsValue, retShip, sales, pieces, retPieces, rate, sm, settleRows, openDelivered, openValue: openDelivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0), total: sales };
+  // القطع اللي خرجت للشحن في الفترة (إرساليات + أوردرات مباشرة)
+  const batchPieces = S.batches.filter(b => inR(b.dispatch_date)).reduce((a, b) => a + n(b.qty), 0)
+    + S.orders.filter(o => !o.batch_id && o.status !== 'returned' && o.status !== 'cancelled' && inR(o.dispatch_date)).reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  // شحن المرتجعات المتحمّل على حسابه (من التسويات)
+  const settleFees = S.settlements.filter(s => (s.period_to || '') >= from && (s.period_from || '') <= to).reduce((a, s) => a + n(s.fees), 0);
+  const received = settleRows.reduce((a, x) => a + x.received, 0);
+  const openValue = openDelivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  // المرتجع بيرجع مخزون، مش بينقص من الفلوس — اللي بيتخصم هو شحن المرتجع
+  const net = gross - settleFees;
+  return { from, to, label, delivered, returned, cancelled, cancelPieces, dispatched, gross, returnsValue, retShip, sales, pieces, retPieces, rate, sm, settleRows, openDelivered, openValue, batchPieces, settleFees, received, net, total: net };
 }
 
 function reportHTML(d) {
@@ -38,11 +49,15 @@ function reportHTML(d) {
   if (RPT.sections.summary) sec.push(`
     <div class="rp-sec"><h4>الملخص</h4>
       <table class="rp-table">
+        <tr><th>خرج للشحن</th><td class="num">${d.batchPieces} قطعة</td><td class="num">—</td></tr>
         <tr><th>أوردرات متسلّمة</th><td class="num">${d.delivered.length} أوردر · ${d.pieces} قطعة</td><td class="num bold">${money(d.gross)}</td></tr>
-        <tr><th>مرتجع</th><td class="num">${d.returned.length} أوردر</td><td class="num">− ${money(d.returnsValue)}</td></tr>
-        <tr><th>صافي المبيعات</th><td class="num"></td><td class="num bold">${money(d.sales)}</td></tr>
-        <tr><th>خرج للشحن</th><td class="num">${d.dispatched.length} أوردر</td><td class="num">—</td></tr>
-        <tr><th>مرتجعات</th><td class="num">${d.returned.length} أوردر · ${d.retPieces} قطعة</td><td class="num">${d.rate.toFixed(1)}% نسبة مرتجع</td></tr>
+        <tr><th>مرتجع وصل المخزن</th><td class="num">${d.returned.length} أوردر · ${d.retPieces} قطعة</td><td class="num">—</td></tr>
+        <tr><th>شحن مرتجع متحمّل</th><td class="num">${d.settleFees ? 'من التسوية' : '—'}</td><td class="num">${d.settleFees ? '− ' + money(d.settleFees) : '—'}</td></tr>
+        <tr><th>الإجمالي المستحق</th><td class="num"></td><td class="num bold">${money(d.net)}</td></tr>
+        <tr><th>اتسلّم من الشركة</th><td class="num">${d.settleRows.length} تسوية</td><td class="num">${money(d.received)}</td></tr>
+        <tr><th>أوردرات ملغية</th><td class="num">${d.cancelled.length} أوردر · ${d.cancelPieces} قطعة</td><td class="num">—</td></tr>
+        <tr><th>لسه مستحق ليك</th><td class="num">${d.openDelivered.length} أوردر</td><td class="num bold">${money(d.openValue)}</td></tr>
+        <tr><th>نسبة المرتجع</th><td class="num"></td><td class="num">${d.rate.toFixed(1)}%</td></tr>
       </table>
     </div>`);
   if (RPT.sections.stock) sec.push(`
@@ -56,7 +71,7 @@ function reportHTML(d) {
       <table class="rp-table"><tr><th>#</th><th>العميل</th><th>الشحنة</th><th>التاريخ</th><th>المبلغ</th></tr>
       ${d.delivered.map(o => `<tr><td class="num">${esc(o.order_no)}</td><td>${esc(o.customer_name || '—')}</td><td class="num">${esc(o.shipment_no || '—')}</td><td class="num">${dstr(o.delivered_date)}</td><td class="num">${money(orderTotal(o))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">مفيش</td></tr>'}
       </table>
-      <div class="rp-total"><span>إجمالي المبيعات</span><span class="num">${money(d.sales)}</span></div>
+      <div class="rp-total"><span>إجمالي المبيعات</span><span class="num">${money(d.gross)}</span></div>
     </div>`);
   if (RPT.sections.returns) sec.push(`
     <div class="rp-sec"><h4>المرتجعات (${d.returned.length})</h4>
@@ -64,12 +79,18 @@ function reportHTML(d) {
       ${d.returned.map(o => `<tr><td class="num">${esc(o.order_no)}</td><td>${esc(o.customer_name || '—')}</td><td class="num">${dstr(o.returned_date)}</td><td class="num">${money(o.ship_return_cost)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">مفيش</td></tr>'}
       </table>
     </div>`);
+  if (RPT.sections.returns && d.cancelled.length) sec.push(`
+    <div class="rp-sec"><h4>الأوردرات الملغية (${d.cancelled.length})</h4>
+      <table class="rp-table"><tr><th>#</th><th>القطعة</th><th>الكمية</th><th>التاريخ</th></tr>
+      ${d.cancelled.map(o => `<tr><td class="num">${esc(o.order_no)}</td><td>${esc((orderLines(o.$id)[0] || {}).product_label || '—')}</td><td class="num">${orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0)}</td><td class="num">${dstr((o.created_at || '').slice(0, 10))}</td></tr>`).join('')}
+      </table>
+    </div>`);
   if (RPT.sections.settle) sec.push(`
     <div class="rp-sec"><h4>تسويات شركات الشحن</h4>
       <table class="rp-table"><tr><th>الشركة</th><th>الفترة</th><th>المفروض</th><th>وصل</th><th>الفرق</th></tr>
       ${d.settleRows.map(x => `<tr><td>${esc(x.carrier)}</td><td class="num">${dstr(x.from)} ← ${dstr(x.to)}</td><td class="num">${money(x.expected)}</td><td class="num">${money(x.received)}</td><td class="num">${money(x.diff)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">مفيش تسويات في الفترة دي</td></tr>'}
       </table>
-      ${d.openValue ? `<div class="rp-total"><span>مستحق ليك من الشركة (${d.openDelivered.length} قطعة متسلّمة لسه)</span><span class="num">${money(d.openValue)}</span></div>` : ''}
+      ${d.openValue ? `<div class="rp-total"><span>مستحق ليك من الشركة (${d.openDelivered.length} أوردر متسلّم لسه)</span><span class="num">${money(d.openValue)}</span></div>` : ''}
     </div>`);
   return `<div class="report-preview" id="rp">
     <div class="rp-band">

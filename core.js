@@ -7,6 +7,7 @@ const CFG = {
 const client = new Appwrite.Client().setEndpoint(CFG.endpoint).setProject(CFG.project);
 const account = new Appwrite.Account(client);
 const tables = new Appwrite.TablesDB(client);
+const functions = new Appwrite.Functions(client);
 const Q = Appwrite.Query;
 
 const S = {
@@ -155,10 +156,22 @@ function openSheet(title, bodyHTML, onMount) {
 }
 function closeSheet() { $('#sheet-root').innerHTML = ''; }
 
+
+/* ---------- حساب الفلوس ---------- */
+function moneyStats(list) {
+  const delivered = list.filter(o => !!o.delivered_date);
+  const returned = list.filter(o => o.status === 'returned');
+  const gross = delivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const retShip = returned.reduce((a, o) => a + n(o.ship_return_cost), 0);
+  const net = gross - returnsValue;
+  return { delivered, returned, gross, returnsValue, retShip, net, expected: net - retShip };
+}
+
 /* ---------- computed stock ---------- */
 function stockMap() {
   const m = {};
-  const get = (id) => (m[id] = m[id] || { in: 0, adj: 0, dispatched: 0, sold: 0, returned: 0, transit: 0, batchQty: 0, warehouse: 0, carrier: 0 });
+  const get = (id) => (m[id] = m[id] || { in: 0, adj: 0, dispatched: 0, sold: 0, returned: 0, transit: 0, batchQty: 0, warehouse: 0, carrier: 0, bSold: 0, bReturned: 0 });
   S.stock.forEach(r => { get(r.product_id).in += n(r.qty); });
   S.adj.forEach(r => { get(r.product_id).adj += n(r.qty); });
   S.batches.forEach(b => { get(b.product_id).batchQty += n(b.qty); });
@@ -167,16 +180,21 @@ function stockMap() {
     const o = S.orders.find(x => x.$id === l.order_id);
     if (!o) return;
     const g = get(l.product_id), q = n(l.qty);
-    if (o.status === 'dispatched') { g.dispatched += q; g.warehouse -= q; }
-    else if (o.status === 'delivered') { g.sold += q; if (!o.batch_id) g.warehouse -= q; }
-    else if (o.status === 'returned') {
+    if (o.status === 'dispatched') {
+      // القطعة اللي جوه إرسالية محسوبة أصلاً في عدد الإرسالية
+      if (!o.batch_id) { g.dispatched += q; g.warehouse -= q; }
+    } else if (o.status === 'delivered') {
+      g.sold += q;
+      if (o.batch_id) g.bSold += q; else g.warehouse -= q;
+    } else if (o.status === 'returned') {
       g.returned += q;
+      if (o.batch_id) g.bReturned += q;
       if ((o.return_state || '') === 'received') g.warehouse += q;
       else g.transit += q;
     }
   });
   Object.values(m).forEach(g => {
-    g.carrier = g.dispatched + Math.max(0, g.batchQty - g.sold - g.returned);
+    g.carrier = g.dispatched + Math.max(0, g.batchQty - g.bSold - g.bReturned);
   });
   return m;
 }

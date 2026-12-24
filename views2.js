@@ -13,6 +13,8 @@ function ordersList(el) {
   let list = [...S.orders].sort((a, b) => n(b.order_no) - n(a.order_no));
   if (f !== 'all') list = list.filter(o => o.status === f);
   if (q) list = list.filter(o => [o.order_no, o.shipment_no, o.customer_name, o.customer_phone].join(' ').toLowerCase().includes(q));
+  const batchList = batchRowsFor(f, q);
+  const batchPieces = batchList.reduce((a, x) => a + x.st.remaining, 0);
   el.innerHTML = `
   <button class="btn primary block" data-act="new" style="margin-bottom:10px">+ أوردر جديد</button>
   <div class="search"><span class="ico">⌕</span><input id="ord-q" placeholder="دور برقم الأوردر أو رقم الشحنة أو اسم العميل" value="${esc(S._ordQuery || '')}"></div>
@@ -20,8 +22,9 @@ function ordersList(el) {
     ${[['all', 'الكل'], ['dispatched', 'مع الشحن'], ['delivered', 'متباع'], ['returned', 'مرتجع'], ['cancelled', 'ملغي']]
       .map(([k, v]) => `<button data-f="${k}" class="${f === k ? 'active' : ''}">${v}</button>`).join('')}
   </div>
-  <div class="small muted" style="margin:2px 2px 8px">${list.length} أوردر · إجمالي ${money(list.reduce((a, o) => a + orderTotal(o), 0))}</div>
-  ${list.length ? list.map(o => orderRow(o)).join('') : '<div class="empty">مفيش نتايج</div>'}
+  <div class="small muted" style="margin:2px 2px 8px">${list.length} أوردر · إجمالي ${money(list.reduce((a, o) => a + orderTotal(o), 0))}${batchPieces ? ` · ${batchPieces} قطعة مع الشحن` : ''}</div>
+  ${batchList.map(x => batchRow(x)).join('')}
+  ${list.length ? list.map(o => orderRow(o)).join('') : (batchList.length ? '' : '<div class="empty">مفيش نتايج</div>')}
   `;
   el.querySelector('[data-act="new"]').onclick = () => go('#/orders/new');
   const qi = $('#ord-q', el);
@@ -31,6 +34,35 @@ function ordersList(el) {
   });
   $$('#ord-filter button', el).forEach(b => b.onclick = () => { S._ordFilter = b.dataset.f; ordersList(el); });
   bindOrderRows(el);
+  $$('[data-batch]', el).forEach(node => node.onclick = () => batchDetail(S.batches.find(b => b.$id === node.dataset.batch)));
+  $$('[data-bdeliver]', el).forEach(btn => btn.onclick = (e) => { e.stopPropagation(); deliverFromBatch(S.batches.find(b => b.$id === btn.dataset.bdeliver)); });
+  $$('[data-breturn]', el).forEach(btn => btn.onclick = (e) => { e.stopPropagation(); returnFromBatch(S.batches.find(b => b.$id === btn.dataset.breturn)); });
+}
+
+/* القطع اللي مع شركة الشحن من الإرساليات — بتظهر في تبويب الأوردرات */
+function batchRowsFor(f, q) {
+  if (f !== 'all' && f !== 'dispatched') return [];
+  return S.batches
+    .map(b => ({ b, st: batchStats(b), p: productById(b.product_id) }))
+    .filter(x => x.st.remaining > 0)
+    .filter(x => !q || [productLabel(x.p), carrierName(x.b.carrier_id), 'ارسالية', 'إرسالية'].join(' ').toLowerCase().includes(q))
+    .sort((a, c) => (c.b.dispatch_date || '').localeCompare(a.b.dispatch_date || ''));
+}
+
+function batchRow(x) {
+  const { b, st, p } = x;
+  return `<div class="item" data-batch="${b.$id}" style="cursor:pointer;align-items:flex-start">
+    <div class="thumb" style="background:#eef7d6">⛟</div>
+    <div class="grow">
+      <div class="t">${esc(productLabel(p))} <span class="chip dispatched">إرسالية</span></div>
+      <div class="s">${st.remaining} قطعة · ${money(n(b.unit_price))} للقطعة · ${esc(carrierName(b.carrier_id))}</div>
+      <div class="tiny muted">${dstr(b.dispatch_date)}${b.date_estimated ? ' · تقديري' : ''}</div>
+      <div class="row wrap" style="gap:6px;margin-top:8px">
+        <button class="btn sm lime" data-bdeliver="${b.$id}">تسليم قطعة لعميل</button>
+        <button class="btn sm" data-breturn="${b.$id}">رجوع للمخزن</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 /* ---------- أوردر جديد / تعديل ---------- */

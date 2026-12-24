@@ -379,6 +379,10 @@ ROUTES.settings = (el) => {
     <button class="btn primary block" id="save">حفظ الإعدادات</button>
   </div>
   <div class="card">
+    <div class="bold" style="margin-bottom:6px">المساعد</div>
+    <p class="small muted">المساعد بيقرا الكلام وصور ورقة المخزن، ويقترح العملية، ومش بيسجل حاجة غير لما تأكد. بيشتغل من خلال دالة على السيرفر، فمفيش مفتاح جوه التطبيق. الصور بتتبعت لجوجل عشان تتقرأ.</p>
+  </div>
+  <div class="card">
     <div class="bold" style="margin-bottom:6px">بيانات العرض</div>
     <p class="small muted">في بيانات تجريبية (شركة شحن ومنتج وأوردر) عشان تشوف النظام شغال. لما تبدأ ببياناتك الحقيقية امسحها من هنا — بتمسح بيانات العرض بس ومش بتلمس أي حاجة انت دخلتها.</p>
     <button class="btn danger block" id="clear-demo">مسح بيانات العرض</button>

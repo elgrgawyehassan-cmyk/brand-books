@@ -7,6 +7,7 @@ ROUTES.home = (el) => {
   const inW = (d) => d && d >= from;
   const delivered = S.orders.filter(o => inW(o.delivered_date));
   const returned = S.orders.filter(o => o.status === 'returned' && inW(o.returned_date));
+  const returnedPieces = returned.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const piecesSold = delivered.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const gross = delivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
   const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
@@ -37,7 +38,7 @@ ROUTES.home = (el) => {
     <div class="hero-foot">
       <div class="hero-chip"><b>${delivered.length}</b><span>أوردر متسلّم · ${piecesSold} قطعة</span></div>
       <div class="hero-chip"><b>${dispatchedPieces}</b><span>قطعة خرجت للشحن</span></div>
-      <div class="hero-chip"><b>${returned.length}</b><span>مرتجع</span></div>
+      <div class="hero-chip"><b>${returnedPieces}</b><span>مرتجع</span></div>
     </div>
   </div>
 
@@ -71,6 +72,10 @@ ROUTES.home = (el) => {
   <div class="sec-title"><b>آخر الأوردرات</b><a href="#/orders" class="small muted">الكل</a></div>
   ${recent.length ? recent.map(o => orderRow(o)).join('') : '<div class="empty">مفيش أوردرات لسه — ابدأ بأوردر جديد</div>'}
   `;
+  const fab = document.createElement('button');
+  fab.className = 'fab'; fab.type = 'button'; fab.textContent = '✦'; fab.title = 'المساعد';
+  fab.onclick = () => assistantOpen();
+  el.appendChild(fab);
   el.querySelector('[data-act="new-order"]').onclick = () => go('#/orders/new');
   el.querySelector('[data-act="new-stock"]').onclick = () => stockInSheet();
   el.querySelector('[data-act="go-shipping"]').onclick = () => go('#/shipping');

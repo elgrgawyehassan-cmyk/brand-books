@@ -1,8 +1,8 @@
 /* قشرة التطبيق — الشبكة الأول عشان الأرقام تفضل حديثة، والكاش لو النت وقع */
-const CACHE = 'bb-shell-v14';
+const CACHE = 'bb-shell-v17';
 const SHELL = [
   './', 'index.html', 'styles.css',
-  'core.js', 'views1.js', 'views2.js', 'views3.js', 'reports.js',
+  'core.js', 'views1.js', 'views2.js', 'views3.js', 'reports.js', 'assistant.js',
   'appwrite.js', 'manifest.webmanifest',
   'logo-new.png', 'stamp.png', 'icon-192.png', 'icon-512.png'
 ];
