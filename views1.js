@@ -7,35 +7,62 @@ ROUTES.home = (el) => {
   const todayDelivered = S.orders.filter(o => (o.delivered_date || '') === t);
   const todayReturned = S.orders.filter(o => (o.returned_date || '') === t);
   const salesToday = todayDelivered.reduce((a, o) => a + orderTotal(o), 0);
+  const piecesToday = todayOrders.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const inWarehouse = Object.values(sm).reduce((a, g) => a + g.warehouse, 0);
   const withCarrier = Object.values(sm).reduce((a, g) => a + g.carrier, 0);
-  const recent = [...S.orders].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 5);
+  const soldAll = Object.values(sm).reduce((a, g) => a + g.sold, 0);
+  const recent = [...S.orders].sort((a, b) => n(b.order_no) - n(a.order_no)).slice(0, 4);
+  const brand = (S.settings?.brand_name || 'TOP ZERO').toUpperCase();
 
   el.innerHTML = `
-  <div class="grid2" style="margin-bottom:10px">
-    <div class="stat lime"><div class="k">مبيعات النهاردة</div><div class="v">${money(salesToday)}</div>
-      <div class="tiny muted">${todayDelivered.length} أوردر متسلّم</div></div>
-    <div class="stat"><div class="k">خرج للشحن النهاردة</div><div class="v">${todayOrders.length}</div>
-      <div class="tiny muted">${todayOrders.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0)} قطعة</div></div>
+  <div class="hero">
+    <div class="hero-top">
+      <div class="hero-brand">
+        <img class="hero-logo" src="logo-new.png" alt="">
+        <div>
+          <div class="hero-name">${esc(brand)}</div>
+          <div class="hero-date">${new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        </div>
+      </div>
+      <span class="chip" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.16)">النهاردة</span>
+    </div>
+    <div class="hero-label">مبيعات النهاردة</div>
+    <div class="hero-value">${num(salesToday)} <small>${esc(S.settings?.currency || 'ج.م')}</small></div>
+    <div class="hero-foot">
+      <div class="hero-chip"><b>${todayDelivered.length}</b><span>أوردر متسلّم</span></div>
+      <div class="hero-chip"><b>${piecesToday}</b><span>قطعة خرجت للشحن</span></div>
+      <div class="hero-chip"><b>${todayReturned.length}</b><span>مرتجع</span></div>
+    </div>
   </div>
+
+  <div class="tiles">
+    <button class="tile dark" data-act="new-order">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+      أوردر جديد
+    </button>
+    <button class="tile lime" data-act="new-stock">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4h16v-4"/></svg></span>
+      إدخال بضاعة
+    </button>
+    <button class="tile" data-act="go-stock">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7.5 12 3l9 4.5v9L12 21 3 16.5z"/><path d="M3 7.5 12 12l9-4.5"/></svg></span>
+      المخزون
+    </button>
+    <button class="tile" data-act="go-reports">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg></span>
+      تقرير
+    </button>
+  </div>
+
+  <div class="sec-title"><b>المخزون دلوقتي</b><a href="#/stock" class="small muted">التفاصيل</a></div>
   <div class="grid3">
     <div class="stat"><div class="k">في المخزن</div><div class="v">${inWarehouse}</div></div>
     <div class="stat"><div class="k">مع الشحن</div><div class="v">${withCarrier}</div></div>
-    <div class="stat"><div class="k">مرتجع النهاردة</div><div class="v">${todayReturned.length}</div></div>
+    <div class="stat"><div class="k">متباع</div><div class="v">${soldAll}</div></div>
   </div>
 
-  <div class="sec-title">إجراءات سريعة</div>
-  <div class="grid2">
-    <button class="btn primary block" data-act="new-order">+ أوردر جديد</button>
-    <button class="btn lime block" data-act="new-stock">+ إدخال بضاعة</button>
-  </div>
-  <div class="grid2" style="margin-top:8px">
-    <button class="btn block" data-act="go-stock">المخزون</button>
-    <button class="btn block" data-act="go-reports">تقرير</button>
-  </div>
-
-  <div class="sec-title">آخر الأوردرات <a href="#/orders" class="small muted">الكل</a></div>
-  ${recent.length ? recent.map(o => orderRow(o)).join('') : '<div class="empty">مفيش أوردرات لسه</div>'}
+  <div class="sec-title"><b>آخر الأوردرات</b><a href="#/orders" class="small muted">الكل</a></div>
+  ${recent.length ? recent.map(o => orderRow(o)).join('') : '<div class="empty">مفيش أوردرات لسه — ابدأ بأوردر جديد</div>'}
   `;
   el.querySelector('[data-act="new-order"]').onclick = () => go('#/orders/new');
   el.querySelector('[data-act="new-stock"]').onclick = () => stockInSheet();

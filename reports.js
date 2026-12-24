@@ -41,8 +41,8 @@ function reportHTML(d) {
     </div>`);
   if (RPT.sections.stock) sec.push(`
     <div class="rp-sec"><h4>المخزون</h4>
-      <table class="rp-table"><tr><th>القطعة</th><th>في المخزن</th><th>مع الشحن</th><th>متباع</th><th>مرتجع</th></tr>
-      ${S.products.map(p => { const g = d.sm[p.$id] || {}; return `<tr><td>${esc(productLabel(p))}</td><td class="num">${g.warehouse || 0}</td><td class="num">${g.carrier || 0}</td><td class="num">${g.sold || 0}</td><td class="num">${g.returned || 0}</td></tr>`; }).join('')}
+      <table class="rp-table"><tr><th>القطعة</th><th>مخزن</th><th>مع الشحن</th><th>متباع</th><th>مرتجع</th></tr>
+      ${S.products.map(p => { const g = d.sm[p.$id] || {}; return `<tr><td>${esc(productLabel(p))}</td><td class="num">${g.warehouse || 0}</td><td class="num">${g.carrier || 0}</td><td class="num">${g.sold || 0}</td><td class="num">${g.returned || 0}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">مفيش منتجات</td></tr>'}
       </table>
     </div>`);
   if (RPT.sections.orders) sec.push(`
@@ -61,21 +61,23 @@ function reportHTML(d) {
   if (RPT.sections.settle) sec.push(`
     <div class="rp-sec"><h4>تسويات شركات الشحن</h4>
       <table class="rp-table"><tr><th>الشركة</th><th>الفترة</th><th>المفروض</th><th>وصل</th><th>الفرق</th></tr>
-      ${d.settleRows.map(s => `<tr><td>${esc(s.carrier)}</td><td class="num">${dstr(s.from)} ← ${dstr(s.to)}</td><td class="num">${money(s.expected)}</td><td class="num">${money(s.received)}</td><td class="num">${money(s.diff)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">مفيش تسويات في الفترة دي</td></tr>'}
+      ${d.settleRows.map(x => `<tr><td>${esc(x.carrier)}</td><td class="num">${dstr(x.from)} ← ${dstr(x.to)}</td><td class="num">${money(x.expected)}</td><td class="num">${money(x.received)}</td><td class="num">${money(x.diff)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">مفيش تسويات في الفترة دي</td></tr>'}
       </table>
     </div>`);
   return `<div class="report-preview" id="rp">
-    <div class="rp-head">
-      <img src="logo-new.png" alt="">
+    <div class="rp-band">
+      <img src="logo-new.png" alt="Top Zero">
       <div class="grow">
         <div class="rp-title">${esc(st.report_title || 'تقرير البراند')}</div>
         <div class="rp-sub">${esc(st.brand_name || 'Top Zero')} · ${esc(d.label)}</div>
         <div class="rp-sub">${dstr(d.from)} ← ${dstr(d.to)}</div>
       </div>
     </div>
-    ${sec.join('')}
-    ${RPT.stamp ? '<img src="stamp.png" class="rp-stamp" alt="ختم">' : ''}
-    <div class="rp-foot">Designed by Eng. Hassan Elgrgawye</div>
+    <div class="rp-body">${sec.join('')}</div>
+    <div class="rp-foot">
+      <div class="credit-line">Designed by Eng. Hassan Elgrgawye</div>
+      <div class="rp-stamp-slot">${RPT.stamp ? '<img src="stamp.png" alt="ختم">' : 'مكان الختم'}</div>
+    </div>
   </div>`;
 }
 
@@ -136,79 +138,114 @@ async function imageReport(d) {
   busy(true);
   try {
     const [logo, stamp] = await Promise.all([loadImg('logo-new.png'), RPT.stamp ? loadImg('stamp.png') : Promise.resolve(null)]);
-    const W = 1000, P = 44;
-    const rows = [];
-    const push = (t, o = {}) => rows.push({ t, ...o });
-    push((S.settings?.report_title || 'تقرير البراند'), { size: 40, weight: 800, gap: 6 });
-    push(`${S.settings?.brand_name || 'Top Zero'} · ${d.label}`, { size: 22, color: '#555' });
-    push(`${dstr(d.from)} ← ${dstr(d.to)}`, { size: 22, color: '#777', gap: 26 });
+    const W = 1080, P = 56, MAXW = W - P * 2;
+    const font = (w, s2) => `${w} ${s2}px "Segoe UI", system-ui, "Noto Kufi Arabic", Tahoma, sans-serif`;
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d');
+    ctx.direction = 'rtl';
+    const blocks = [];
+    const H = (t) => blocks.push({ kind: 'h', t });
+    const R = (label, value, opt = {}) => blocks.push({ kind: 'r', label, value, ...opt });
+    const SPC = (h) => blocks.push({ kind: 's', h });
+
     if (RPT.sections.summary) {
-      push('الملخص', { size: 26, weight: 800, gap: 12, rule: true });
-      push(`مبيعات متسلّمة: ${d.delivered.length} أوردر · ${d.pieces} قطعة — ${money(d.sales)}`, { size: 23 });
-      push(`خرج للشحن: ${d.dispatched.length} أوردر`, { size: 23 });
-      push(`مرتجعات: ${d.returned.length} أوردر · ${d.retPieces} قطعة — نسبة المرتجع ${d.rate.toFixed(1)}%`, { size: 23, gap: 18 });
+      H('الملخص');
+      R('مبيعات متسلّمة', `${money(d.sales)}  ·  ${d.delivered.length} أوردر · ${d.pieces} قطعة`, { strong: true });
+      R('خرج للشحن', `${d.dispatched.length} أوردر`);
+      R('مرتجعات', `${d.returned.length} أوردر · ${d.retPieces} قطعة  ·  ${d.rate.toFixed(1)}%`);
+      SPC(18);
     }
     if (RPT.sections.stock) {
-      push('المخزون', { size: 26, weight: 800, gap: 10, rule: true });
-      S.products.forEach(p => { const g = d.sm[p.$id] || {}; push(`${productLabel(p)}   —   مخزن ${g.warehouse || 0} · شحن ${g.carrier || 0} · متباع ${g.sold || 0}`, { size: 21 }); });
-      rows.push({ t: '', gap: 12 });
+      H('المخزون');
+      S.products.forEach(p => { const g = d.sm[p.$id] || {}; R(productLabel(p), `مخزن ${g.warehouse || 0} · شحن ${g.carrier || 0} · متباع ${g.sold || 0}`); });
+      SPC(18);
     }
     if (RPT.sections.orders) {
-      push(`الأوردرات المتسلّمة (${d.delivered.length})`, { size: 26, weight: 800, gap: 10, rule: true });
-      d.delivered.slice(0, 40).forEach(o => push(`#${o.order_no} · ${o.customer_name || '—'} · ${dstr(o.delivered_date)} — ${money(orderTotal(o))}`, { size: 21 }));
-      if (d.delivered.length > 40) push(`+ ${d.delivered.length - 40} أوردر كمان`, { size: 20, color: '#777' });
-      push(`الإجمالي: ${money(d.sales)}`, { size: 24, weight: 800, gap: 16 });
+      H(`الأوردرات المتسلّمة (${d.delivered.length})`);
+      d.delivered.forEach(o => R(`#${o.order_no} · ${o.customer_name || '—'}`, `${money(orderTotal(o))}  ·  ${dstr(o.delivered_date)}`));
+      if (!d.delivered.length) R('مفيش أوردرات متسلّمة في الفترة دي', '');
+      R('إجمالي المبيعات', money(d.sales), { total: true });
+      SPC(18);
     }
     if (RPT.sections.returns) {
-      push(`المرتجعات (${d.returned.length})`, { size: 26, weight: 800, gap: 10, rule: true });
-      d.returned.slice(0, 25).forEach(o => push(`#${o.order_no} · ${o.customer_name || '—'} · ${dstr(o.returned_date)} — شحن ${money(o.ship_return_cost)}`, { size: 21 }));
-      if (!d.returned.length) push('مفيش مرتجعات في الفترة دي', { size: 21, color: '#777' });
-      rows.push({ t: '', gap: 12 });
+      H(`المرتجعات (${d.returned.length})`);
+      d.returned.forEach(o => R(`#${o.order_no} · ${o.customer_name || '—'}`, `${money(o.ship_return_cost)} شحن  ·  ${dstr(o.returned_date)}`));
+      if (!d.returned.length) R('مفيش مرتجعات في الفترة دي', '');
+      SPC(18);
     }
     if (RPT.sections.settle) {
-      push('تسويات شركات الشحن', { size: 26, weight: 800, gap: 10, rule: true });
-      d.settleRows.forEach(s => push(`${s.carrier}: المفروض ${money(s.expected)} · وصل ${money(s.received)} · الفرق ${money(s.diff)}`, { size: 21 }));
-      if (!d.settleRows.length) push('مفيش تسويات في الفترة دي', { size: 21, color: '#777' });
+      H('تسويات شركات الشحن');
+      d.settleRows.forEach(x => R(`${x.carrier} · ${dstr(x.from)} ← ${dstr(x.to)}`, `وصل ${money(x.received)} · الفرق ${money(x.diff)}`));
+      if (!d.settleRows.length) R('مفيش تسويات في الفترة دي', '');
     }
-    push('Designed by Eng. Hassan Elgrgawye', { size: 17, color: '#999', gap: 24, center: true });
 
-    let H = P;
-    rows.forEach(r => { H += (r.size || 22) * 1.65 + (r.gap || 4); });
-    H += 40;
-    const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-    ctx.direction = 'rtl'; ctx.textAlign = 'right';
-    // header logo
-    ctx.drawImage(logo, W - P - 70, P - 6, 70, 70);
-    let y = P + 8;
-    const maxW = W - P * 2 - 80;
-    for (const r of rows) {
-      const size = r.size || 22;
-      ctx.font = `${r.weight || 400} ${size}px "Segoe UI", system-ui, "Noto Kufi Arabic", Tahoma, sans-serif`;
-      ctx.fillStyle = r.color || '#111';
-      if (r.rule) { ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P, y + 2); ctx.lineTo(W - P, y + 2); ctx.stroke(); y += 10; }
-      ctx.textAlign = r.center ? 'center' : 'right';
-      const x = r.center ? W / 2 : W - P;
-      const words = String(r.t).split(' ');
-      let line = '', first = true;
-      const lines = [];
-      for (const w of words) {
-        const test = line ? line + ' ' + w : w;
-        if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
-      }
-      if (line) lines.push(line);
-      for (const ln of lines) {
-        if (first) y += size * 1.25; else y += size * 1.15;
-        ctx.fillText(ln, x, y);
-        first = false;
-      }
-      y += r.gap || 4;
+    // measure
+    const headerH = 200, footerH = 190, lineH = 44;
+    const wrap = (text, maxW, f) => {
+      ctx.font = f;
+      const words = String(text).split(' '); const lines = []; let cur = '';
+      for (const w of words) { const t2 = cur ? cur + ' ' + w : w; if (ctx.measureText(t2).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t2; }
+      if (cur) lines.push(cur); return lines;
+    };
+    let bodyH = 0;
+    for (const b of blocks) {
+      if (b.kind === 's') { bodyH += b.h; continue; }
+      if (b.kind === 'h') { bodyH += 64; continue; }
+      const f = font(b.total || b.strong ? 800 : 500, 27);
+      const lw = wrap(b.label, MAXW - 330, f).length;
+      bodyH += Math.max(1, lw) * 34 + 18;
     }
-    if (stamp) { ctx.globalAlpha = .9; ctx.drawImage(stamp, P, H - 150, 120, 120); ctx.globalAlpha = 1; }
-    const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-    const file = new File([blob], 'report-' + d.from + '.png', { type: 'image/png' });
+    const Hc = headerH + bodyH + 30 + footerH;
+    cv.width = W; cv.height = Hc;
+    const g = cv.getContext('2d');
+    g.direction = 'rtl';
+
+    // background + header band
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, Hc);
+    g.fillStyle = '#0b0b0b'; g.fillRect(0, 0, W, headerH);
+    g.fillStyle = '#c9f53d'; g.fillRect(0, headerH, W, 8);
+    g.drawImage(logo, W - P - 108, 46, 108, 108);
+    g.textAlign = 'right'; g.fillStyle = '#ffffff';
+    g.font = font(800, 42); g.fillText(S.settings?.report_title || 'تقرير البراند', W - P - 130, 92);
+    g.font = font(500, 26); g.fillStyle = '#b9beb4';
+    g.fillText(`${S.settings?.brand_name || 'Top Zero'} · ${d.label}`, W - P - 130, 136);
+    g.fillText(`${dstr(d.from)} ← ${dstr(d.to)}`, W - P - 130, 172);
+
+    let y = headerH + 52;
+    for (const b of blocks) {
+      if (b.kind === 's') { y += b.h; continue; }
+      if (b.kind === 'h') {
+        g.fillStyle = '#c9f53d'; g.fillRect(W - P - 6, y - 26, 6, 30);
+        g.fillStyle = '#0b0b0b'; g.font = font(800, 31); g.textAlign = 'right';
+        g.fillText(b.t, W - P - 20, y);
+        y += 64; continue;
+      }
+      const isStrong = b.total || b.strong;
+      const f = font(isStrong ? 800 : 500, 27);
+      const lines = wrap(b.label, MAXW - 340, f);
+      g.textAlign = 'right'; g.fillStyle = isStrong ? '#0b0b0b' : '#2a2d28';
+      g.font = f;
+      lines.forEach((ln, i) => g.fillText(ln, W - P, y + i * 34));
+      if (b.value) {
+        g.textAlign = 'left'; g.fillStyle = isStrong ? '#0b0b0b' : '#4a4f47';
+        g.font = font(isStrong ? 800 : 600, 27);
+        g.fillText(b.value, P, y);
+      }
+      y += Math.max(1, lines.length) * 34 + 18;
+      if (b.total) { g.strokeStyle = '#0b0b0b'; g.lineWidth = 3; g.beginPath(); g.moveTo(P, y - 26); g.lineTo(W - P, y - 26); g.stroke(); }
+    }
+
+    // footer
+    const fy = Hc - footerH + 34;
+    g.strokeStyle = '#dfe3d6'; g.lineWidth = 2; g.setLineDash([8, 8]);
+    g.beginPath(); g.moveTo(P, fy - 22); g.lineTo(W - P, fy - 22); g.stroke(); g.setLineDash([]);
+    g.textAlign = 'right'; g.fillStyle = '#a8ada4'; g.font = font(500, 22);
+    g.fillText('Designed by Eng. Hassan Elgrgawye', W - P, fy + 42);
+    if (stamp) { g.globalAlpha = .92; g.drawImage(stamp, P, fy - 14, 130, 130); g.globalAlpha = 1; }
+
+    const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+    window.__lastReportBlob = blob;
+    const file = new File([blob], 'top-zero-report-' + d.from + '.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file], title: 'تقرير البراند' });
     } else {

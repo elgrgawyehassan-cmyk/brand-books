@@ -184,6 +184,11 @@ ROUTES.settings = (el) => {
     <button class="btn primary block" id="save">حفظ الإعدادات</button>
   </div>
   <div class="card">
+    <div class="bold" style="margin-bottom:6px">بيانات العرض</div>
+    <p class="small muted">في بيانات تجريبية (شركة شحن ومنتج وأوردر) عشان تشوف النظام شغال. لما تبدأ ببياناتك الحقيقية امسحها من هنا — بتمسح بيانات العرض بس ومش بتلمس أي حاجة انت دخلتها.</p>
+    <button class="btn danger block" id="clear-demo">مسح بيانات العرض</button>
+  </div>
+  <div class="card">
     <div class="bold" style="margin-bottom:6px">نسخة احتياطية</div>
     <p class="small muted">نزّل كل بياناتك في ملف، واحتفظ بيه عندك.</p>
     <button class="btn block" id="backup">تنزيل نسخة (JSON)</button>
@@ -199,7 +204,8 @@ ROUTES.settings = (el) => {
     try {
       const data = {
         brand_name: $('#s-brand', el).value.trim(), currency: $('#s-cur', el).value.trim(),
-        owner_name: $('#s-owner', el).value.trim(), report_title: $('#s-title', el).value.trim()
+        owner_name: $('#s-owner', el).value.trim(), report_title: $('#s-title', el).value.trim(),
+        demo_json: (S.settings && S.settings.demo_json) || ''
       };
       await tables.upsertRow(CFG.db, 'settings', 'main', data).catch(async () => {
         await tables.createRow(CFG.db, 'settings', 'main', data);
@@ -207,6 +213,21 @@ ROUTES.settings = (el) => {
       await loadAll(); toast('تم الحفظ'); route();
     } catch (e) { console.error(e); toast('فشل الحفظ', true); } finally { busy(false); }
   };
+  el.querySelector('#clear-demo').onclick = async () => {
+    let ids = {};
+    try { ids = JSON.parse((S.settings && S.settings.demo_json) || '{}'); } catch (e) { ids = {}; }
+    const order = [['order_lines', ids.order_lines], ['orders', ids.orders], ['stock_ins', ids.stock_ins], ['adjustments', ids.adjustments], ['settlements', ids.settlements], ['products', ids.products], ['carriers', ids.carriers]];
+    const total = order.reduce((a, [, list]) => a + ((list || []).length), 0);
+    if (!total) return toast('مفيش بيانات عرض', true);
+    if (!confirm('مسح بيانات العرض؟ (' + total + ' سجل)')) return;
+    busy(true);
+    try {
+      for (const [table, list] of order) for (const id of (list || [])) { try { await delRow(table, id); } catch (e) {} }
+      await tables.upsertRow(CFG.db, 'settings', 'main', { demo_json: '' }).catch(async () => {});
+      await loadAll(); toast('تم مسح بيانات العرض'); route();
+    } catch (e) { toast('فشل المسح', true); } finally { busy(false); }
+  };
+
   el.querySelector('#backup').onclick = () => {
     const dump = { exported_at: new Date().toISOString(), products: S.products, stock_ins: S.stock, adjustments: S.adj, carriers: S.carriers, orders: S.orders, order_lines: S.lines, settlements: S.settlements, settings: S.settings };
     const blob = new Blob([JSON.stringify(dump, null, 1)], { type: 'application/json' });

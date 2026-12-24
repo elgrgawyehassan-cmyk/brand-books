@@ -1,10 +1,10 @@
 /* قشرة التطبيق — بدون تخزين مؤقت لبيانات السيرفر */
-const CACHE = 'bb-shell-v1';
+const CACHE = 'bb-shell-v4';
 const SHELL = [
   './', 'index.html', 'styles.css',
   'core.js', 'views1.js', 'views2.js', 'views3.js', 'reports.js',
-  'appwrite.js', 'manifest.webmanifest',
-  'logo-new.png', 'stamp.png', 'icon-192.png', 'icon-512.png'
+  'vendor/appwrite.js', 'manifest.webmanifest',
+  'assets/logo-new.png', 'assets/stamp.png', 'assets/icon-192.png', 'assets/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
