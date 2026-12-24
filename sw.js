@@ -37,8 +37,9 @@ self.addEventListener('fetch', (e) => {
   };
 
   if (isDoc) {
+    // نتخطى كاش المتصفح كمان، عشان أي تحديث يظهر من أول ريفريش
     e.respondWith(
-      fetch(req).then(put).catch(() => caches.match(req).then(hit => hit || caches.match('index.html')))
+      fetch(req, { cache: 'reload' }).then(put).catch(() => caches.match(req).then(hit => hit || caches.match('index.html')))
     );
     return;
   }
