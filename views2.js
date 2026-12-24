@@ -192,20 +192,32 @@ function orderDetail(el, id) {
     } catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
   };
   const dBtn = el.querySelector('[data-act="delivered"]');
-  if (dBtn) dBtn.onclick = async () => {
-    const d = prompt('تاريخ التسليم (YYYY-MM-DD)', todayISO());
-    if (!d) return;
-    busy(true);
-    try { await saveRow('orders', id, { status: 'delivered', delivered_date: d, returned_date: '', ship_return_cost: 0 }); await loadAll(); toast('تم تسجيل البيعة'); route(); }
-    catch (e) { toast('فشل', true); } finally { busy(false); }
-  };
+  if (dBtn) dBtn.onclick = () => markSheet(id, 'delivered');
   const rBtn = el.querySelector('[data-act="returned"]');
-  if (rBtn) rBtn.onclick = async () => {
-    const d = prompt('تاريخ المرتجع (YYYY-MM-DD)', todayISO());
-    if (!d) return;
-    const c = prompt('تكلفة شحن المرتجع (تتخصم منك)', String(n(o.ship_out_cost)));
-    busy(true);
-    try { await saveRow('orders', id, { status: 'returned', returned_date: d, delivered_date: '', ship_return_cost: n(c) }); await loadAll(); toast('تم تسجيل المرتجع'); route(); }
-    catch (e) { toast('فشل', true); } finally { busy(false); }
-  };
+  if (rBtn) rBtn.onclick = () => markSheet(id, 'returned');
 }
+
+/* ---------- تسجيل التسليم / المرتجع ---------- */
+function markSheet(id, kind) {
+  const o = S.orders.find(x => x.$id === id);
+  const isDel = kind === 'delivered';
+  openSheet(isDel ? 'تم التسليم والدفع' : 'مرتجع', `
+    <p class="small muted">${isDel ? 'البيعة بتتسجل النهاردة على إجمالي ' + money(orderTotal(o)) : 'القطعة بترجع للمخزن، وشحن المرتجع بيتخصم منك انت.'}</p>
+    <label class="field"><span>${isDel ? 'تاريخ التسليم' : 'تاريخ المرتجع'}</span><input id="f-date" type="date" value="${todayISO()}"></label>
+    ${isDel ? '' : `<label class="field"><span>تكلفة شحن المرتجع</span><input id="f-cost" type="number" inputmode="decimal" value="${n(o.ship_out_cost)}"></label>`}
+    <div class="actions"><button class="btn primary grow" id="ok">${isDel ? 'تأكيد التسليم والدفع' : 'تأكيد المرتجع'}</button></div>
+  `, (body) => {
+    body.querySelector('#ok').onclick = async () => {
+      const d = $('#f-date', body).value || todayISO();
+      const data = isDel
+        ? { status: 'delivered', delivered_date: d, returned_date: '', ship_return_cost: 0 }
+        : { status: 'returned', returned_date: d, delivered_date: '', ship_return_cost: n($('#f-cost', body).value) };
+      busy(true);
+      try {
+        await saveRow('orders', id, data); await loadAll(); closeSheet();
+        toast(isDel ? 'تم تسجيل البيعة' : 'تم تسجيل المرتجع'); route();
+      } catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+    };
+  });
+}
+
