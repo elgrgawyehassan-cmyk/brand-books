@@ -13,19 +13,23 @@ function periodRange() {
 function buildReport() {
   const { from, to, label } = periodRange();
   const inR = (d) => d && d >= from && d <= to;
-  const delivered = S.orders.filter(o => o.status === 'delivered' && inR(o.delivered_date));
+  const delivered = S.orders.filter(o => !!o.delivered_date && inR(o.delivered_date));
   const returned = S.orders.filter(o => o.status === 'returned' && inR(o.returned_date));
   const dispatched = S.orders.filter(o => inR(o.dispatch_date));
-  const sales = delivered.reduce((a, o) => a + orderTotal(o), 0);
+  const gross = delivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const retShip = returned.reduce((a, o) => a + n(o.ship_return_cost), 0);
+  const sales = gross - returnsValue;
   const pieces = delivered.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const retPieces = returned.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const rate = (delivered.length + returned.length) ? (returned.length / (delivered.length + returned.length) * 100) : 0;
   const sm = stockMap();
   const settleRows = S.settlements.filter(s => (s.period_to || '') >= from && (s.period_from || '') <= to).map(s => {
-    const r = settleCalc(s.carrier_id, s.period_from, s.period_to);
-    return { carrier: carrierName(s.carrier_id), from: s.period_from, to: s.period_to, expected: r.expected, received: n(s.amount_received), diff: n(s.amount_received) - r.expected };
+    const r = settleCalc(s);
+    return { carrier: carrierName(s.carrier_id), from: s.period_from, to: s.period_to, count: r.orders.length, expected: r.expected, received: n(s.amount_received), diff: n(s.amount_received) - r.expected };
   });
-  return { from, to, label, delivered, returned, dispatched, sales, pieces, retPieces, rate, sm, settleRows, total: sales };
+  const openDelivered = S.orders.filter(o => !!o.delivered_date && !o.settlement_id && inR(o.delivered_date));
+  return { from, to, label, delivered, returned, dispatched, gross, returnsValue, retShip, sales, pieces, retPieces, rate, sm, settleRows, openDelivered, openValue: openDelivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0), total: sales };
 }
 
 function reportHTML(d) {
@@ -34,7 +38,9 @@ function reportHTML(d) {
   if (RPT.sections.summary) sec.push(`
     <div class="rp-sec"><h4>الملخص</h4>
       <table class="rp-table">
-        <tr><th>مبيعات متسلّمة</th><td class="num">${d.delivered.length} أوردر · ${d.pieces} قطعة</td><td class="num bold">${money(d.sales)}</td></tr>
+        <tr><th>أوردرات متسلّمة</th><td class="num">${d.delivered.length} أوردر · ${d.pieces} قطعة</td><td class="num bold">${money(d.gross)}</td></tr>
+        <tr><th>مرتجع</th><td class="num">${d.returned.length} أوردر</td><td class="num">− ${money(d.returnsValue)}</td></tr>
+        <tr><th>صافي المبيعات</th><td class="num"></td><td class="num bold">${money(d.sales)}</td></tr>
         <tr><th>خرج للشحن</th><td class="num">${d.dispatched.length} أوردر</td><td class="num">—</td></tr>
         <tr><th>مرتجعات</th><td class="num">${d.returned.length} أوردر · ${d.retPieces} قطعة</td><td class="num">${d.rate.toFixed(1)}% نسبة مرتجع</td></tr>
       </table>
@@ -63,6 +69,7 @@ function reportHTML(d) {
       <table class="rp-table"><tr><th>الشركة</th><th>الفترة</th><th>المفروض</th><th>وصل</th><th>الفرق</th></tr>
       ${d.settleRows.map(x => `<tr><td>${esc(x.carrier)}</td><td class="num">${dstr(x.from)} ← ${dstr(x.to)}</td><td class="num">${money(x.expected)}</td><td class="num">${money(x.received)}</td><td class="num">${money(x.diff)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">مفيش تسويات في الفترة دي</td></tr>'}
       </table>
+      ${d.openValue ? `<div class="rp-total"><span>مستحق ليك من الشركة (${d.openDelivered.length} قطعة متسلّمة لسه)</span><span class="num">${money(d.openValue)}</span></div>` : ''}
     </div>`);
   return `<div class="report-preview" id="rp">
     <div class="rp-band">

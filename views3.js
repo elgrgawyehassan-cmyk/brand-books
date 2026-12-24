@@ -230,14 +230,26 @@ function returnFromBatch(b) {
 }
 
 /* ---------- حساب التسوية ---------- */
-function settleCalc(carrierId, from, to) {
-  const inRange = (d) => d && d >= from && d <= to;
-  const delivered = S.orders.filter(o => o.carrier_id === carrierId && o.status === 'delivered' && inRange(o.delivered_date));
-  const returned = S.orders.filter(o => o.carrier_id === carrierId && o.status === 'returned' && inRange(o.returned_date));
-  const sales = delivered.reduce((a, o) => a + orderTotal(o), 0);
-  const outShip = delivered.reduce((a, o) => a + n(o.ship_out_cost), 0);
-  const retShip = returned.reduce((a, o) => a + n(o.ship_return_cost), 0);
-  return { delivered, returned, sales, outShip, retShip, expected: sales - outShip - retShip };
+function settleCalc(s) {
+  if (!s) return { orders: [], gross: 0, fees: 0, expected: 0 };
+  const orders = S.orders.filter(o => o.settlement_id === s.$id);
+  const gross = orders.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const fees = n(s.fees);
+  return { orders, gross, fees, expected: gross - fees };
+}
+
+function carrierMoney(carrierId) {
+  const all = S.orders.filter(o => o.carrier_id === carrierId && !!o.delivered_date);
+  const settled = all.filter(o => !!o.settlement_id);
+  const open = all.filter(o => !o.settlement_id);
+  return {
+    deliveredCount: all.length,
+    gross: all.reduce((a, o) => a + n(o.total || orderTotal(o)), 0),
+    settledCount: settled.length,
+    settledValue: settled.reduce((a, o) => a + n(o.total || orderTotal(o)), 0),
+    openCount: open.length,
+    openValue: open.reduce((a, o) => a + n(o.total || orderTotal(o)), 0)
+  };
 }
 
 function drawSettlements(el) {
@@ -246,28 +258,29 @@ function drawSettlements(el) {
   const monthStart = todayISO().slice(0, 8) + '01';
   if (!S.carriers.length) { sum.innerHTML = ''; list.innerHTML = '<div class="empty">مفيش شركات شحن</div>'; return; }
   sum.innerHTML = S.carriers.map(c => {
-    const r = settleCalc(c.$id, monthStart, todayISO());
+    const m = carrierMoney(c.$id);
+    const withCarrier = S.batches.filter(b => b.carrier_id === c.$id).reduce((a, b) => a + batchStats(b).remaining, 0);
     return `<div class="card tight">
-      <div class="row between"><span class="bold">${esc(c.name)}</span><span class="tiny muted">الشهر الحالي</span></div>
-      <div class="row between small" style="margin-top:4px"><span class="muted">مبيعات متسلّمة</span><span class="num">${money(r.sales)}</span></div>
-      <div class="row between small"><span class="muted">شحن خارج</span><span class="num">− ${money(r.outShip)}</span></div>
-      <div class="row between small"><span class="muted">شحن مرتجعات</span><span class="num">− ${money(r.retShip)}</span></div>
+      <div class="row between"><span class="bold">${esc(c.name)}</span><span class="tiny muted">الإجمالي</span></div>
+      <div class="row between small" style="margin-top:4px"><span class="muted">مع الشحن (لسه مش متباع)</span><span class="num bold">${withCarrier}</span></div>
+      <div class="row between small"><span class="muted">أوردرات متسلّمة</span><span class="num">${m.deliveredCount} · ${money(m.gross)}</span></div>
+      <div class="row between small"><span class="muted">اتسوّى واستلمت</span><span class="num">${m.settledCount} · ${money(m.settledValue)}</span></div>
       <div class="divider"></div>
-      <div class="row between"><span class="bold">المفروض يوصلك</span><span class="bold num">${money(r.expected)}</span></div>
+      <div class="row between"><span class="bold">مستحق ليك</span><span class="bold num">${money(m.openValue)}</span></div>
     </div>`;
   }).join('');
 
   if (!S.settlements.length) { list.innerHTML = '<div class="empty">مفيش تسويات مسجلة</div>'; return; }
-  list.innerHTML = [...S.settlements].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).map(s => {
-    const r = settleCalc(s.carrier_id, s.period_from, s.period_to);
-    const diff = n(s.amount_received) - r.expected;
-    return `<div class="item" data-settle="${s.$id}" style="cursor:pointer">
-      <div class="thumb">${diff === 0 ? '✓' : (diff > 0 ? '↑' : '↓')}</div>
+  list.innerHTML = [...S.settlements].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).map(s2 => {
+    const r = settleCalc(s2);
+    const diff = n(s2.amount_received) - r.expected;
+    return `<div class="item" data-settle="${s2.$id}" style="cursor:pointer">
+      <div class="thumb">${Math.abs(diff) < 0.01 ? '✓' : (diff > 0 ? '↑' : '↓')}</div>
       <div class="grow">
-        <div class="t">${esc(carrierName(s.carrier_id))}</div>
-        <div class="s">${dstr(s.period_from)} ← ${dstr(s.period_to)}</div>
-        <div class="tiny ${Math.abs(diff) < 0.01 ? 'muted' : ''}" style="color:${Math.abs(diff) < 0.01 ? '' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">
-          المفروض ${money(r.expected)} · وصل ${money(s.amount_received)} · فرق ${money(diff)}
+        <div class="t">${esc(carrierName(s2.carrier_id))} · ${r.orders.length} قطعة</div>
+        <div class="s">${dstr(s2.period_from)} ← ${dstr(s2.period_to)}</div>
+        <div class="tiny" style="color:${Math.abs(diff) < 0.01 ? 'var(--ok)' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">
+          المفروض ${money(r.expected)} · وصل ${money(s2.amount_received)} · فرق ${money(diff)}
         </div>
       </div>
     </div>`;
@@ -288,46 +301,66 @@ function settlementSheet(s) {
       <label class="field"><span>إلى تاريخ</span><input id="f-to" type="date" value="${to}"></label>
     </div>
     <div class="card tight" id="calc"></div>
-    <label class="field"><span>المبلغ اللي وصل فعلاً</span><input id="f-amount" type="number" inputmode="decimal" value="${s.amount_received != null ? s.amount_received : ''}"></label>
+    <div class="grid2">
+      <label class="field"><span>خصم شحن مرتجعات</span><input id="f-fees" type="number" inputmode="decimal" value="${s.fees != null ? s.fees : 0}"></label>
+      <label class="field"><span>المبلغ اللي وصل فعلاً</span><input id="f-amount" type="number" inputmode="decimal" value="${s.amount_received != null ? s.amount_received : ''}"></label>
+    </div>
     <label class="field"><span>ملاحظة</span><input id="f-note" value="${esc(s.note || '')}"></label>
     <div class="actions">
-      <button class="btn primary grow" id="save">حفظ</button>
+      <button class="btn primary grow" id="save">${isNew ? 'تسجيل التسوية' : 'حفظ'}</button>
       ${isNew ? '' : '<button class="btn danger" id="del">حذف</button>'}
     </div>
   `, (body) => {
+    let picked = [];
     const calc = () => {
-      const r = settleCalc($('#f-carrier', body).value, $('#f-from', body).value, $('#f-to', body).value);
-      const rec = n($('#f-amount', body).value);
-      const diff = rec - r.expected;
+      const carrier = $('#f-carrier', body).value;
+      const f = $('#f-from', body).value, t2 = $('#f-to', body).value;
+      if (isNew) {
+        picked = S.orders.filter(o => o.carrier_id === carrier && !!o.delivered_date && !o.settlement_id && o.delivered_date >= f && o.delivered_date <= t2);
+      } else {
+        picked = S.orders.filter(o => o.settlement_id === s.$id);
+      }
+      const gross = picked.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+      const fees = n($('#f-fees', body).value);
+      const expected = gross - fees;
+      const rec = $('#f-amount', body).value;
+      const diff = rec === '' ? null : n(rec) - expected;
       $('#calc', body).innerHTML = `
-        <div class="row between small"><span class="muted">مبيعات متسلّمة (${r.delivered.length})</span><span class="num">${money(r.sales)}</span></div>
-        <div class="row between small"><span class="muted">شحن خارج (${r.delivered.length})</span><span class="num">− ${money(r.outShip)}</span></div>
-        <div class="row between small"><span class="muted">شحن مرتجعات (${r.returned.length})</span><span class="num">− ${money(r.retShip)}</span></div>
+        <div class="row between small"><span class="muted">قطع متسلّمة في الفترة (${picked.length})</span><span class="num">${money(gross)}</span></div>
+        <div class="row between small"><span class="muted">خصم شحن مرتجعات</span><span class="num">− ${money(fees)}</span></div>
         <div class="divider"></div>
-        <div class="row between"><span class="bold">المفروض يوصلك</span><span class="bold num">${money(r.expected)}</span></div>
-        ${$('#f-amount', body).value !== '' ? `<div class="row between"><span class="bold">الفرق</span><span class="bold num" style="color:${Math.abs(diff) < 0.01 ? 'var(--ok)' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">${money(diff)}</span></div>` : ''}`;
+        <div class="row between"><span class="bold">المفروض يوصلك</span><span class="bold num">${money(expected)}</span></div>
+        ${diff !== null ? `<div class="row between"><span class="bold">الفرق</span><span class="bold num" style="color:${Math.abs(diff) < 0.01 ? 'var(--ok)' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">${money(diff)}</span></div>` : ''}`;
     };
-    ['#f-carrier', '#f-from', '#f-to'].forEach(sel => $(sel, body).addEventListener('change', calc));
+    ['#f-carrier', '#f-from', '#f-to', '#f-fees', '#f-amount'].forEach(sel => $(sel, body).addEventListener('change', calc));
     $('#f-amount', body).addEventListener('input', calc);
+    $('#f-fees', body).addEventListener('input', calc);
     calc();
     body.querySelector('#save').onclick = async () => {
       const data = {
         carrier_id: $('#f-carrier', body).value,
         period_from: $('#f-from', body).value, period_to: $('#f-to', body).value,
         amount_received: n($('#f-amount', body).value),
+        fees: n($('#f-fees', body).value),
         note: $('#f-note', body).value.trim(),
         created_at: s.created_at || new Date().toISOString()
       };
       if (!data.carrier_id) return toast('اختار شركة', true);
       busy(true);
-      try { await saveRow('settlements', s.$id, data); await loadAll(); closeSheet(); route(); toast('تم حفظ التسوية'); }
-      catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+      try {
+        const row = await saveRow('settlements', s.$id, data);
+        const sid = s.$id || row.$id;
+        for (const o of picked) { if (o.settlement_id !== sid) await saveRow('orders', o.$id, { settlement_id: sid }); }
+        await loadAll(); closeSheet(); route(); toast('تم حفظ التسوية');
+      } catch (e) { console.error(e); toast('فشل الحفظ', true); } finally { busy(false); }
     };
     if (!isNew) body.querySelector('#del').onclick = async () => {
-      if (!confirm('حذف التسوية؟')) return;
+      if (!confirm('حذف التسوية؟ القطع هترجع مستحقة تاني.')) return;
       busy(true);
-      try { await delRow('settlements', s.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف'); }
-      catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
+      try {
+        for (const o of S.orders.filter(o => o.settlement_id === s.$id)) await saveRow('orders', o.$id, { settlement_id: '' });
+        await delRow('settlements', s.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف');
+      } catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
     };
   });
 }

@@ -1,5 +1,5 @@
 /* قشرة التطبيق — بدون تخزين مؤقت لبيانات السيرفر */
-const CACHE = 'bb-shell-v8';
+const CACHE = 'bb-shell-v11';
 const SHELL = [
   './', 'index.html', 'styles.css',
   'core.js', 'views1.js', 'views2.js', 'views3.js', 'reports.js',
