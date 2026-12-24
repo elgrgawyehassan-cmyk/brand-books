@@ -1,0 +1,225 @@
+/* ===== الواجهات: الشحن والتسويات والإعدادات ===== */
+
+ROUTES.shipping = (el) => {
+  el.innerHTML = `
+  <div class="sec-title" style="margin-top:0">شركات الشحن</div>
+  <div id="carriers"></div>
+  <button class="btn block" data-act="add-carrier" style="margin-bottom:14px">+ إضافة شركة شحن</button>
+  <div class="sec-title">تسويات شركة الشحن</div>
+  <div id="settle-summary"></div>
+  <button class="btn primary block" data-act="new-settle" style="margin-bottom:12px">+ تسوية جديدة</button>
+  <div id="settle-list"></div>
+  `;
+  drawCarriers(el);
+  drawSettlements(el);
+  el.querySelector('[data-act="add-carrier"]').onclick = () => carrierSheet();
+  el.querySelector('[data-act="new-settle"]').onclick = () => settlementSheet();
+};
+
+function drawCarriers(el) {
+  const box = $('#carriers', el);
+  if (!S.carriers.length) { box.innerHTML = '<div class="empty">مفيش شركات شحن. ضيف واحدة عشان تقدر تعمل أوردرات.</div>'; return; }
+  box.innerHTML = S.carriers.map(c => `
+    <div class="item" data-carrier="${c.$id}" style="cursor:pointer">
+      <div class="thumb">⛟</div>
+      <div class="grow">
+        <div class="t">${esc(c.name)} ${c.active === false ? '<span class="chip">موقوفة</span>' : ''}</div>
+        <div class="s">${esc(c.phone || '')}${c.default_ship_cost ? ' · شحن افتراضي ' + money(c.default_ship_cost) : ''}</div>
+      </div>
+    </div>`).join('');
+  $$('[data-carrier]', box).forEach(n2 => n2.onclick = () => carrierSheet(S.carriers.find(c => c.$id === n2.dataset.carrier)));
+}
+
+function carrierSheet(c) {
+  const isNew = !c; c = c || {};
+  openSheet(isNew ? 'شركة شحن جديدة' : 'تعديل شركة الشحن', `
+    <label class="field"><span>الاسم</span><input id="f-name" value="${esc(c.name || '')}" placeholder="اسم الشركة"></label>
+    <div class="grid2">
+      <label class="field"><span>تليفون</span><input id="f-phone" type="tel" inputmode="tel" value="${esc(c.phone || '')}"></label>
+      <label class="field"><span>تكلفة شحن افتراضية</span><input id="f-cost" type="number" inputmode="decimal" value="${c.default_ship_cost != null ? c.default_ship_cost : ''}"></label>
+    </div>
+    <label class="field"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes || '')}</textarea></label>
+    <label class="check-row"><input type="checkbox" id="f-active" ${c.active === false ? '' : 'checked'}><label for="f-active">شغالة</label></label>
+    <div class="actions">
+      <button class="btn primary grow" id="save">حفظ</button>
+      ${isNew ? '' : '<button class="btn danger" id="del">حذف</button>'}
+    </div>
+  `, (body) => {
+    body.querySelector('#save').onclick = async () => {
+      const data = {
+        name: $('#f-name', body).value.trim(),
+        phone: $('#f-phone', body).value.trim(),
+        default_ship_cost: n($('#f-cost', body).value),
+        notes: $('#f-notes', body).value.trim(),
+        active: $('#f-active', body).checked
+      };
+      if (!data.name) return toast('اكتب اسم الشركة', true);
+      busy(true);
+      try { await saveRow('carriers', c.$id, data); await loadAll(); closeSheet(); route(); toast('تم الحفظ'); }
+      catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+    };
+    if (!isNew) body.querySelector('#del').onclick = async () => {
+      if (!confirm('حذف شركة الشحن؟')) return;
+      busy(true);
+      try { await delRow('carriers', c.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف'); }
+      catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
+    };
+  });
+}
+
+/* ---------- حساب التسوية ---------- */
+function settleCalc(carrierId, from, to) {
+  const inRange = (d) => d && d >= from && d <= to;
+  const delivered = S.orders.filter(o => o.carrier_id === carrierId && o.status === 'delivered' && inRange(o.delivered_date));
+  const returned = S.orders.filter(o => o.carrier_id === carrierId && o.status === 'returned' && inRange(o.returned_date));
+  const sales = delivered.reduce((a, o) => a + orderTotal(o), 0);
+  const outShip = delivered.reduce((a, o) => a + n(o.ship_out_cost), 0);
+  const retShip = returned.reduce((a, o) => a + n(o.ship_return_cost), 0);
+  return { delivered, returned, sales, outShip, retShip, expected: sales - outShip - retShip };
+}
+
+function drawSettlements(el) {
+  const sum = $('#settle-summary', el);
+  const list = $('#settle-list', el);
+  const monthStart = todayISO().slice(0, 8) + '01';
+  if (!S.carriers.length) { sum.innerHTML = ''; list.innerHTML = '<div class="empty">مفيش شركات شحن</div>'; return; }
+  sum.innerHTML = S.carriers.map(c => {
+    const r = settleCalc(c.$id, monthStart, todayISO());
+    return `<div class="card tight">
+      <div class="row between"><span class="bold">${esc(c.name)}</span><span class="tiny muted">الشهر الحالي</span></div>
+      <div class="row between small" style="margin-top:4px"><span class="muted">مبيعات متسلّمة</span><span class="num">${money(r.sales)}</span></div>
+      <div class="row between small"><span class="muted">شحن خارج</span><span class="num">− ${money(r.outShip)}</span></div>
+      <div class="row between small"><span class="muted">شحن مرتجعات</span><span class="num">− ${money(r.retShip)}</span></div>
+      <div class="divider"></div>
+      <div class="row between"><span class="bold">المفروض يوصلك</span><span class="bold num">${money(r.expected)}</span></div>
+    </div>`;
+  }).join('');
+
+  if (!S.settlements.length) { list.innerHTML = '<div class="empty">مفيش تسويات مسجلة</div>'; return; }
+  list.innerHTML = [...S.settlements].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).map(s => {
+    const r = settleCalc(s.carrier_id, s.period_from, s.period_to);
+    const diff = n(s.amount_received) - r.expected;
+    return `<div class="item" data-settle="${s.$id}" style="cursor:pointer">
+      <div class="thumb">${diff === 0 ? '✓' : (diff > 0 ? '↑' : '↓')}</div>
+      <div class="grow">
+        <div class="t">${esc(carrierName(s.carrier_id))}</div>
+        <div class="s">${dstr(s.period_from)} ← ${dstr(s.period_to)}</div>
+        <div class="tiny ${Math.abs(diff) < 0.01 ? 'muted' : ''}" style="color:${Math.abs(diff) < 0.01 ? '' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">
+          المفروض ${money(r.expected)} · وصل ${money(s.amount_received)} · فرق ${money(diff)}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  $$('[data-settle]', list).forEach(node => node.onclick = () => settlementSheet(S.settlements.find(s => s.$id === node.dataset.settle)));
+}
+
+function settlementSheet(s) {
+  const isNew = !s; s = s || {};
+  const monthStart = todayISO().slice(0, 8) + '01';
+  const from = s.period_from || monthStart, to = s.period_to || todayISO();
+  openSheet(isNew ? 'تسوية جديدة' : 'تعديل التسوية', `
+    <label class="field"><span>شركة الشحن</span><select id="f-carrier">
+      ${S.carriers.map(c => `<option value="${c.$id}" ${c.$id === s.carrier_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+    </select></label>
+    <div class="grid2">
+      <label class="field"><span>من تاريخ</span><input id="f-from" type="date" value="${from}"></label>
+      <label class="field"><span>إلى تاريخ</span><input id="f-to" type="date" value="${to}"></label>
+    </div>
+    <div class="card tight" id="calc"></div>
+    <label class="field"><span>المبلغ اللي وصل فعلاً</span><input id="f-amount" type="number" inputmode="decimal" value="${s.amount_received != null ? s.amount_received : ''}"></label>
+    <label class="field"><span>ملاحظة</span><input id="f-note" value="${esc(s.note || '')}"></label>
+    <div class="actions">
+      <button class="btn primary grow" id="save">حفظ</button>
+      ${isNew ? '' : '<button class="btn danger" id="del">حذف</button>'}
+    </div>
+  `, (body) => {
+    const calc = () => {
+      const r = settleCalc($('#f-carrier', body).value, $('#f-from', body).value, $('#f-to', body).value);
+      const rec = n($('#f-amount', body).value);
+      const diff = rec - r.expected;
+      $('#calc', body).innerHTML = `
+        <div class="row between small"><span class="muted">مبيعات متسلّمة (${r.delivered.length})</span><span class="num">${money(r.sales)}</span></div>
+        <div class="row between small"><span class="muted">شحن خارج (${r.delivered.length})</span><span class="num">− ${money(r.outShip)}</span></div>
+        <div class="row between small"><span class="muted">شحن مرتجعات (${r.returned.length})</span><span class="num">− ${money(r.retShip)}</span></div>
+        <div class="divider"></div>
+        <div class="row between"><span class="bold">المفروض يوصلك</span><span class="bold num">${money(r.expected)}</span></div>
+        ${$('#f-amount', body).value !== '' ? `<div class="row between"><span class="bold">الفرق</span><span class="bold num" style="color:${Math.abs(diff) < 0.01 ? 'var(--ok)' : (diff > 0 ? 'var(--ok)' : 'var(--danger)')}">${money(diff)}</span></div>` : ''}`;
+    };
+    ['#f-carrier', '#f-from', '#f-to'].forEach(sel => $(sel, body).addEventListener('change', calc));
+    $('#f-amount', body).addEventListener('input', calc);
+    calc();
+    body.querySelector('#save').onclick = async () => {
+      const data = {
+        carrier_id: $('#f-carrier', body).value,
+        period_from: $('#f-from', body).value, period_to: $('#f-to', body).value,
+        amount_received: n($('#f-amount', body).value),
+        note: $('#f-note', body).value.trim(),
+        created_at: s.created_at || new Date().toISOString()
+      };
+      if (!data.carrier_id) return toast('اختار شركة', true);
+      busy(true);
+      try { await saveRow('settlements', s.$id, data); await loadAll(); closeSheet(); route(); toast('تم حفظ التسوية'); }
+      catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+    };
+    if (!isNew) body.querySelector('#del').onclick = async () => {
+      if (!confirm('حذف التسوية؟')) return;
+      busy(true);
+      try { await delRow('settlements', s.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف'); }
+      catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
+    };
+  });
+}
+
+/* ---------- الإعدادات ---------- */
+ROUTES.settings = (el) => {
+  const st = S.settings || {};
+  el.innerHTML = `
+  <div class="card">
+    <label class="field"><span>اسم البراند</span><input id="s-brand" value="${esc(st.brand_name || '')}"></label>
+    <div class="grid2">
+      <label class="field"><span>العملة</span><input id="s-cur" value="${esc(st.currency || 'ج.م')}"></label>
+      <label class="field"><span>اسم صاحب البراند</span><input id="s-owner" value="${esc(st.owner_name || '')}"></label>
+    </div>
+    <label class="field"><span>عنوان التقرير</span><input id="s-title" value="${esc(st.report_title || '')}"></label>
+    <button class="btn primary block" id="save">حفظ الإعدادات</button>
+  </div>
+  <div class="card">
+    <div class="bold" style="margin-bottom:6px">نسخة احتياطية</div>
+    <p class="small muted">نزّل كل بياناتك في ملف، واحتفظ بيه عندك.</p>
+    <button class="btn block" id="backup">تنزيل نسخة (JSON)</button>
+  </div>
+  <div class="card">
+    <div class="bold" style="margin-bottom:6px">الحساب</div>
+    <div class="small muted">${esc(S.user?.email || '')}</div>
+    <div class="actions"><button class="btn danger block" id="logout">تسجيل خروج</button></div>
+  </div>
+  `;
+  el.querySelector('#save').onclick = async () => {
+    busy(true);
+    try {
+      const data = {
+        brand_name: $('#s-brand', el).value.trim(), currency: $('#s-cur', el).value.trim(),
+        owner_name: $('#s-owner', el).value.trim(), report_title: $('#s-title', el).value.trim()
+      };
+      await tables.upsertRow(CFG.db, 'settings', 'main', data).catch(async () => {
+        await tables.createRow(CFG.db, 'settings', 'main', data);
+      });
+      await loadAll(); toast('تم الحفظ'); route();
+    } catch (e) { console.error(e); toast('فشل الحفظ', true); } finally { busy(false); }
+  };
+  el.querySelector('#backup').onclick = () => {
+    const dump = { exported_at: new Date().toISOString(), products: S.products, stock_ins: S.stock, adjustments: S.adj, carriers: S.carriers, orders: S.orders, order_lines: S.lines, settlements: S.settlements, settings: S.settings };
+    const blob = new Blob([JSON.stringify(dump, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'brand-books-' + todayISO() + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('تم تنزيل النسخة');
+  };
+  el.querySelector('#logout').onclick = async () => {
+    busy(true);
+    try { await account.deleteSession('current'); S.loaded = false; showAuth(); }
+    catch (e) { toast('فشل', true); } finally { busy(false); }
+  };
+};

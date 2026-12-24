@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0d0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>دفتر البراند</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- شاشة الدخول -->
+<div id="auth-screen" class="auth-screen hidden">
+  <div class="auth-card">
+    <img src="logo-new.png" alt="Top Zero" class="auth-logo">
+    <h1 class="auth-title">دفتر البراند</h1>
+    <p class="auth-sub">مخزون ومبيعات وتسوية شركة الشحن</p>
+    <form id="login-form" autocomplete="on">
+      <label class="field">
+        <span>البريد الإلكتروني</span>
+        <input type="email" id="login-email" inputmode="email" autocomplete="username" required>
+      </label>
+      <label class="field">
+        <span>كلمة السر</span>
+        <input type="password" id="login-password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn primary block" id="login-btn">دخول</button>
+      <p class="auth-error hidden" id="login-error"></p>
+    </form>
+  </div>
+  <div class="credit">Designed by Eng. Hassan Elgrgawye</div>
+</div>
+
+<!-- التطبيق -->
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="logo-new.png" alt="" class="topbar-logo">
+      <div>
+        <div class="topbar-title" id="topbar-title">دفتر البراند</div>
+        <div class="topbar-sub" id="topbar-sub">مخزون ومبيعات</div>
+      </div>
+    </div>
+    <div class="row" style="gap:6px">
+      <a class="icon-btn" href="#/settings" title="الإعدادات" aria-label="الإعدادات">⚙</a>
+      <button class="icon-btn" id="refresh-btn" title="تحديث" aria-label="تحديث">⟳</button>
+    </div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <nav class="tabbar" id="tabbar">
+    <a href="#/home" data-tab="home"><span class="tab-ico">⌂</span><span>الرئيسية</span></a>
+    <a href="#/stock" data-tab="stock"><span class="tab-ico">▦</span><span>المخزون</span></a>
+    <a href="#/orders" data-tab="orders"><span class="tab-ico">▤</span><span>الأوردرات</span></a>
+    <a href="#/shipping" data-tab="shipping"><span class="tab-ico">⛟</span><span>الشحن</span></a>
+    <a href="#/reports" data-tab="reports"><span class="tab-ico">◔</span><span>التقارير</span></a>
+  </nav>
+
+  <div class="credit">Designed by Eng. Hassan Elgrgawye</div>
+</div>
+
+<div id="sheet-root"></div>
+<div id="toast" class="toast hidden"></div>
+<div id="loading" class="loading hidden"><div class="spinner"></div></div>
+
+<!-- تقرير للطباعة / PDF -->
+<div id="print-root" class="print-root"></div>
+
+<script src="appwrite.js"></script>
+<script src="core.js"></script>
+<script src="views1.js"></script>
+<script src="views2.js"></script>
+<script src="views3.js"></script>
+<script src="reports.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+</script>
+</body>
+</html>
