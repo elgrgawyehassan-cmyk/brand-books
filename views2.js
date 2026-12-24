@@ -58,7 +58,7 @@ function orderForm(el, order) {
       <label class="field"><span>رقم الشحنة (من الشركة)</span><input id="f-shipno" inputmode="numeric" value="${esc(o.shipment_no || '')}" placeholder="الباركود"></label>
       <label class="field"><span>تاريخ الخروج للشحن</span><input id="f-date" type="date" value="${esc(o.dispatch_date || todayISO())}"></label>
     </div>
-    <label class="field"><span>تكلفة الشحن عليك (اختياري)</span><input id="f-shipcost" type="number" inputmode="decimal" value="${o.ship_out_cost != null ? o.ship_out_cost : ''}"></label>
+    <label class="field"><span>تكلفة الشحن (اختياري — مش بتتخصم من الشركة)</span><input id="f-shipcost" type="number" inputmode="decimal" value="${o.ship_out_cost != null ? o.ship_out_cost : ''}"></label>
   </div>
   <div class="sec-title">القطع</div>
   <div id="lines"></div>
@@ -117,6 +117,7 @@ function orderForm(el, order) {
       ship_out_cost: n($('#f-shipcost', el).value),
       notes: $('#f-notes', el).value.trim(),
       status: o.status || 'dispatched',
+      date_estimated: false,
       created_at: o.created_at || new Date().toISOString(),
       total: valid.reduce((a, l) => a + n(l.qty) * n(l.unit_price), 0)
     };
@@ -164,7 +165,7 @@ function orderDetail(el, id) {
     <div class="row between"><span class="muted small">رقم الشحنة</span><span class="bold num">${esc(o.shipment_no || '—')}</span></div>
     <div class="row between"><span class="muted small">شركة الشحن</span><span class="bold">${esc(carrierName(o.carrier_id))}</span></div>
     ${o.batch_id ? '<div class="row between"><span class="muted small">المصدر</span><span class="small">إرسالية للشحن</span></div>' : ''}
-    <div class="row between"><span class="muted small">خارج للشحن</span><span class="small">${dstr(o.dispatch_date)}</span></div>
+    <div class="row between"><span class="muted small">خارج للشحن</span><span class="small">${dstr(o.dispatch_date)}${o.date_estimated ? ' · <span class="chip" style="font-size:10px;padding:1px 7px">تقديري</span>' : ''}</span></div>
     ${o.delivered_date ? `<div class="row between"><span class="muted small">تاريخ التسليم</span><span class="small">${dstr(o.delivered_date)}</span></div>` : ''}
     ${o.returned_date ? `<div class="row between"><span class="muted small">تاريخ المرتجع</span><span class="small">${dstr(o.returned_date)}</span></div>` : ''}
     ${o.status === 'returned' ? `<div class="row between"><span class="muted small">حالة القطعة</span><span class="chip ${(o.return_state === 'received') ? 'delivered' : 'dispatched'}">${(o.return_state === 'received') ? 'رجعت المخزن' : 'مرتجع في الطريق'}</span></div>` : ''}

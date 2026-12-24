@@ -89,7 +89,7 @@ function drawBatches(el) {
           <span class="chip dispatched">مع الشحن ${st.remaining}</span>
           <span class="chip delivered">متباع ${st.sold}</span>
           ${st.returned ? `<span class="chip returned">رجع ${st.returned}${st.transit ? ` (${st.transit} في الطريق)` : ''}</span>` : ''}
-          <span class="chip">${dstr(b.dispatch_date)}</span>
+          <span class="chip">${dstr(b.dispatch_date)}${b.date_estimated ? ' (تقديري)' : ''}</span>
         </div>
       </div>
     </div>`;
@@ -143,7 +143,7 @@ function batchDetail(b) {
       <div class="row between"><span class="muted small">العدد</span><span class="bold num">${b.qty} قطعة</span></div>
       <div class="row between"><span class="muted small">سعر القطعة</span><span class="bold num">${money(b.unit_price)}</span></div>
       <div class="row between"><span class="muted small">شركة الشحن</span><span class="bold">${esc(carrierName(b.carrier_id))}</span></div>
-      <div class="row between"><span class="muted small">التاريخ</span><span class="small">${dstr(b.dispatch_date)}</span></div>
+      <div class="row between"><span class="muted small">التاريخ</span><span class="small">${dstr(b.dispatch_date)}${b.date_estimated ? ' · تقديري (تقدر تعدله من الأوردر)' : ''}</span></div>
       <div class="divider"></div>
       <div class="row between"><span class="chip dispatched">مع الشحن ${st.remaining}</span><span class="chip delivered">متباع ${st.sold}</span>${st.returned ? `<span class="chip returned">رجع ${st.returned}</span>` : ''}</div>
     </div>
