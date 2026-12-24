@@ -163,9 +163,11 @@ function orderDetail(el, id) {
     <div class="divider"></div>
     <div class="row between"><span class="muted small">رقم الشحنة</span><span class="bold num">${esc(o.shipment_no || '—')}</span></div>
     <div class="row between"><span class="muted small">شركة الشحن</span><span class="bold">${esc(carrierName(o.carrier_id))}</span></div>
+    ${o.batch_id ? '<div class="row between"><span class="muted small">المصدر</span><span class="small">إرسالية للشحن</span></div>' : ''}
     <div class="row between"><span class="muted small">خارج للشحن</span><span class="small">${dstr(o.dispatch_date)}</span></div>
     ${o.delivered_date ? `<div class="row between"><span class="muted small">تاريخ التسليم</span><span class="small">${dstr(o.delivered_date)}</span></div>` : ''}
     ${o.returned_date ? `<div class="row between"><span class="muted small">تاريخ المرتجع</span><span class="small">${dstr(o.returned_date)}</span></div>` : ''}
+    ${o.status === 'returned' ? `<div class="row between"><span class="muted small">حالة القطعة</span><span class="chip ${(o.return_state === 'received') ? 'delivered' : 'dispatched'}">${(o.return_state === 'received') ? 'رجعت المخزن' : 'مرتجع في الطريق'}</span></div>` : ''}
   </div>
   <div class="card">
     ${lines.map(l => `<div class="row between" style="padding:4px 0"><span class="small">${esc(l.product_label || productLabel(productById(l.product_id)))} × ${l.qty}</span><span class="num bold">${money(n(l.qty) * n(l.unit_price))}</span></div>`).join('')}
@@ -177,6 +179,7 @@ function orderDetail(el, id) {
   ${o.notes ? `<div class="card"><div class="muted small">ملاحظات</div><div class="small">${esc(o.notes)}</div></div>` : ''}
   <div class="grid2">
     ${o.status === 'dispatched' ? `<button class="btn lime block" data-act="delivered">تم التسليم والدفع</button><button class="btn danger block" data-act="returned">مرتجع</button>` : ''}
+    ${o.status === 'returned' && (o.return_state || '') !== 'received' ? '<button class="btn lime block" data-act="received">وصلت المخزن</button>' : ''}
     <button class="btn block" data-act="edit">تعديل</button>
     <button class="btn danger block" data-act="delete">حذف</button>
   </div>
@@ -195,6 +198,12 @@ function orderDetail(el, id) {
   if (dBtn) dBtn.onclick = () => markSheet(id, 'delivered');
   const rBtn = el.querySelector('[data-act="returned"]');
   if (rBtn) rBtn.onclick = () => markSheet(id, 'returned');
+  const gBtn = el.querySelector('[data-act="received"]');
+  if (gBtn) gBtn.onclick = async () => {
+    busy(true);
+    try { await saveRow('orders', id, { return_state: 'received' }); await loadAll(); toast('رجعت المخزن'); route(); }
+    catch (e) { toast('فشل', true); } finally { busy(false); }
+  };
 }
 
 /* ---------- تسجيل التسليم / المرتجع ---------- */
@@ -204,14 +213,15 @@ function markSheet(id, kind) {
   openSheet(isDel ? 'تم التسليم والدفع' : 'مرتجع', `
     <p class="small muted">${isDel ? 'البيعة بتتسجل النهاردة على إجمالي ' + money(orderTotal(o)) : 'القطعة بترجع للمخزن، وشحن المرتجع بيتخصم منك انت.'}</p>
     <label class="field"><span>${isDel ? 'تاريخ التسليم' : 'تاريخ المرتجع'}</span><input id="f-date" type="date" value="${todayISO()}"></label>
-    ${isDel ? '' : `<label class="field"><span>تكلفة شحن المرتجع</span><input id="f-cost" type="number" inputmode="decimal" value="${n(o.ship_out_cost)}"></label>`}
+    ${isDel ? '' : `<label class="field"><span>تكلفة شحن المرتجع (عليك)</span><input id="f-cost" type="number" inputmode="decimal" value="${n(o.ship_out_cost)}"></label>
+    <label class="check-row"><input type="checkbox" id="f-received"><label for="f-received">القطعة وصلت المخزن خلاص</label></label>`}
     <div class="actions"><button class="btn primary grow" id="ok">${isDel ? 'تأكيد التسليم والدفع' : 'تأكيد المرتجع'}</button></div>
   `, (body) => {
     body.querySelector('#ok').onclick = async () => {
       const d = $('#f-date', body).value || todayISO();
       const data = isDel
         ? { status: 'delivered', delivered_date: d, returned_date: '', ship_return_cost: 0 }
-        : { status: 'returned', returned_date: d, delivered_date: '', ship_return_cost: n($('#f-cost', body).value) };
+        : { status: 'returned', returned_date: d, delivered_date: '', ship_return_cost: n($('#f-cost', body).value), return_state: $('#f-received', body).checked ? 'received' : 'transit' };
       busy(true);
       try {
         await saveRow('orders', id, data); await loadAll(); closeSheet();

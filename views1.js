@@ -95,8 +95,8 @@ ROUTES.stock = (el) => {
     .filter(p => !q || [p.code, p.name, p.color, p.size, p.sku].join(' ').toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (a.code || a.name || '').localeCompare(b.code || b.name || ''));
   const totals = Object.values(sm).reduce((a, g) => ({
-    warehouse: a.warehouse + g.warehouse, carrier: a.carrier + g.carrier, sold: a.sold + g.sold, returned: a.returned + g.returned
-  }), { warehouse: 0, carrier: 0, sold: 0, returned: 0 });
+    warehouse: a.warehouse + g.warehouse, carrier: a.carrier + g.carrier, sold: a.sold + g.sold, returned: a.returned + g.returned, transit: a.transit + g.transit
+  }), { warehouse: 0, carrier: 0, sold: 0, returned: 0, transit: 0 });
 
   el.innerHTML = `
   <div class="grid3" style="margin-bottom:10px">
@@ -104,6 +104,7 @@ ROUTES.stock = (el) => {
     <div class="stat"><div class="k">مع الشحن</div><div class="v">${totals.carrier}</div></div>
     <div class="stat"><div class="k">متباع</div><div class="v">${totals.sold}</div></div>
   </div>
+  ${totals.transit ? `<div class="card tight" style="margin-bottom:10px"><div class="row between"><span class="chip dispatched">مرتجع في الطريق ${totals.transit}</span><span class="tiny muted">مش محسوب في المخزن المتاح</span></div></div>` : ''}
   <div class="row" style="gap:8px;margin-bottom:8px">
     <button class="btn primary grow" data-act="add-product">+ منتج جديد</button>
     <button class="btn grow" data-act="stock-in">إدخال بضاعة</button>
@@ -129,6 +130,7 @@ function productRow(p, g) {
         <span class="chip dispatched">مع الشحن ${g.carrier}</span>
         <span class="chip delivered">متباع ${g.sold}</span>
         ${g.returned ? `<span class="chip returned">مرتجع ${g.returned}</span>` : ''}
+        ${g.transit ? `<span class="chip dispatched">في الطريق ${g.transit}</span>` : ''}
       </div>
     </div>
   </div>`;

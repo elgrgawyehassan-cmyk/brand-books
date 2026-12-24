@@ -4,7 +4,10 @@ ROUTES.shipping = (el) => {
   el.innerHTML = `
   <div class="sec-title" style="margin-top:0">شركات الشحن</div>
   <div id="carriers"></div>
-  <button class="btn block" data-act="add-carrier" style="margin-bottom:14px">+ إضافة شركة شحن</button>
+  <button class="btn block" data-act="add-carrier" style="margin-bottom:6px">+ إضافة شركة شحن</button>
+  <div class="sec-title"><b>الإرساليات</b></div>
+  <button class="btn primary block" data-act="new-batch" style="margin-bottom:10px">+ إرسالية جديدة للشحن</button>
+  <div id="batches"></div>
   <div class="sec-title">تسويات شركة الشحن</div>
   <div id="settle-summary"></div>
   <button class="btn primary block" data-act="new-settle" style="margin-bottom:12px">+ تسوية جديدة</button>
@@ -12,7 +15,9 @@ ROUTES.shipping = (el) => {
   `;
   drawCarriers(el);
   drawSettlements(el);
+  drawBatches(el);
   el.querySelector('[data-act="add-carrier"]').onclick = () => carrierSheet();
+  el.querySelector('[data-act="new-batch"]').onclick = () => batchSheet();
   el.querySelector('[data-act="new-settle"]').onclick = () => settlementSheet();
 };
 
@@ -63,6 +68,163 @@ function carrierSheet(c) {
       busy(true);
       try { await delRow('carriers', c.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف'); }
       catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
+    };
+  });
+}
+
+/* ---------- الإرساليات ---------- */
+function drawBatches(el) {
+  const box = $('#batches', el);
+  if (!box) return;
+  if (!S.batches.length) { box.innerHTML = '<div class="empty">مفيش إرساليات. اعمل إرسالية لما تبعت قطع لشركة الشحن من غير عميل.</div>'; return; }
+  const list = [...S.batches].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  box.innerHTML = list.map(b => {
+    const st = batchStats(b);
+    return `<div class="item" data-batch="${b.$id}" style="cursor:pointer">
+      <div class="thumb">${st.remaining}</div>
+      <div class="grow">
+        <div class="t">${esc(productLabel(productById(b.product_id)))}</div>
+        <div class="s">${b.qty} قطعة · ${money(b.unit_price)} للقطعة · ${esc(carrierName(b.carrier_id))}</div>
+        <div class="row wrap" style="gap:5px;margin-top:5px">
+          <span class="chip dispatched">مع الشحن ${st.remaining}</span>
+          <span class="chip delivered">متباع ${st.sold}</span>
+          ${st.returned ? `<span class="chip returned">رجع ${st.returned}${st.transit ? ` (${st.transit} في الطريق)` : ''}</span>` : ''}
+          <span class="chip">${dstr(b.dispatch_date)}</span>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  $$('[data-batch]', box).forEach(node => node.onclick = () => batchDetail(S.batches.find(b => b.$id === node.dataset.batch)));
+}
+
+function batchSheet() {
+  const opts = S.products.map(p => `<option value="${p.$id}">${esc(productLabel(p))}</option>`).join('');
+  const cops = S.carriers.filter(c => c.active !== false).map(c => `<option value="${c.$id}">${esc(c.name)}</option>`).join('');
+  openSheet('إرسالية جديدة', `
+    <p class="small muted">بتنقل قطع من المخزن لشركة الشحن من غير عميل. لما القطعة تتباع بتحط اسم العميل وتتسجل البيعة.</p>
+    <label class="field"><span>المنتج</span><select id="b-prod">${opts || '<option value="">مفيش منتجات</option>'}</select></label>
+    <div class="grid2">
+      <label class="field"><span>عدد القطع</span><input id="b-qty" type="number" inputmode="numeric" min="1" value="1"></label>
+      <label class="field"><span>سعر القطعة</span><input id="b-price" type="number" inputmode="decimal" value=""></label>
+    </div>
+    <div class="grid2">
+      <label class="field"><span>شركة الشحن</span><select id="b-carrier"><option value="">بدون تحديد</option>${cops}</select></label>
+      <label class="field"><span>تاريخ الخروج</span><input id="b-date" type="date" value="${todayISO()}"></label>
+    </div>
+    <label class="field"><span>ملاحظة</span><input id="b-note" placeholder="اختياري"></label>
+    <div class="actions"><button class="btn primary block" id="save">حفظ الإرسالية</button></div>
+  `, (body) => {
+    const prod = $('#b-prod', body);
+    const setPrice = () => { const p = productById(prod.value); if (p && n(p.default_price)) $('#b-price', body).value = n(p.default_price); };
+    prod.addEventListener('change', setPrice); setPrice();
+    body.querySelector('#save').onclick = async () => {
+      const qty = n($('#b-qty', body).value);
+      if (!prod.value) return toast('اختار منتج', true);
+      if (qty <= 0) return toast('العدد لازم يكون أكبر من صفر', true);
+      busy(true);
+      try {
+        await saveRow('batches', null, {
+          product_id: prod.value, qty, unit_price: n($('#b-price', body).value),
+          carrier_id: $('#b-carrier', body).value, dispatch_date: $('#b-date', body).value || todayISO(),
+          note: $('#b-note', body).value.trim(), created_at: new Date().toISOString()
+        });
+        await loadAll(); closeSheet(); route(); toast('تم تسجيل الإرسالية');
+      } catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+    };
+  });
+}
+
+function batchDetail(b) {
+  if (!b) return;
+  const st = batchStats(b);
+  const rows = st.orders.sort((a, c) => n(c.order_no) - n(a.order_no));
+  openSheet('إرسالية · ' + productLabel(productById(b.product_id)), `
+    <div class="card tight" style="margin-bottom:10px">
+      <div class="row between"><span class="muted small">العدد</span><span class="bold num">${b.qty} قطعة</span></div>
+      <div class="row between"><span class="muted small">سعر القطعة</span><span class="bold num">${money(b.unit_price)}</span></div>
+      <div class="row between"><span class="muted small">شركة الشحن</span><span class="bold">${esc(carrierName(b.carrier_id))}</span></div>
+      <div class="row between"><span class="muted small">التاريخ</span><span class="small">${dstr(b.dispatch_date)}</span></div>
+      <div class="divider"></div>
+      <div class="row between"><span class="chip dispatched">مع الشحن ${st.remaining}</span><span class="chip delivered">متباع ${st.sold}</span>${st.returned ? `<span class="chip returned">رجع ${st.returned}</span>` : ''}</div>
+    </div>
+    ${st.remaining > 0 ? `<div class="grid2"><button class="btn lime block" id="deliver">تسليم قطعة لعميل</button><button class="btn danger block" id="return">رجوع للمخزن</button></div>` : '<p class="small muted">الإرسالية خلصت.</p>'}
+    ${rows.length ? `<div class="sec-title">الحركات</div>` + rows.map(o => `<div class="item" data-order="${o.$id}" style="cursor:pointer"><div class="thumb">#${o.order_no}</div><div class="grow"><div class="t">${esc(o.customer_name || 'بدون اسم')} <span class="chip ${o.status}">${STATUS[o.status]}</span></div><div class="s">${money(orderTotal(o))} · ${dstr(o.delivered_date || o.returned_date)}</div></div></div>`).join('') : ''}
+    <div class="actions"><button class="btn danger" id="delbatch">حذف الإرسالية</button></div>
+  `, (body) => {
+    const d = body.querySelector('#deliver');
+    if (d) d.onclick = () => deliverFromBatch(b);
+    const r = body.querySelector('#return');
+    if (r) r.onclick = () => returnFromBatch(b);
+    body.querySelector('#delbatch').onclick = async () => {
+      if (st.orders.length) return toast('فيها حركات — امسح الحركات الأول', true);
+      if (!confirm('حذف الإرسالية؟ القطع هترجع للمخزن.')) return;
+      busy(true);
+      try { await delRow('batches', b.$id); await loadAll(); closeSheet(); route(); toast('تم الحذف'); }
+      catch (e) { toast('فشل الحذف', true); } finally { busy(false); }
+    };
+    $$('[data-order]', body).forEach(node => node.onclick = () => { closeSheet(); go('#/orders/' + node.dataset.order); });
+  });
+}
+
+function deliverFromBatch(b) {
+  openSheet('تسليم قطعة · ' + productLabel(productById(b.product_id)), `
+    <label class="field"><span>اسم العميل</span><input id="d-name" placeholder="اسم العميل"></label>
+    <div class="grid2">
+      <label class="field"><span>التليفون</span><input id="d-phone" type="tel" inputmode="tel"></label>
+      <label class="field"><span>رقم الشحنة</span><input id="d-ship" inputmode="numeric" placeholder="من الشركة"></label>
+    </div>
+    <label class="field"><span>العنوان</span><input id="d-addr"></label>
+    <div class="grid2">
+      <label class="field"><span>السعر المتفق</span><input id="d-price" type="number" inputmode="decimal" value="${n(b.unit_price)}"></label>
+      <label class="field"><span>تاريخ التسليم</span><input id="d-date" type="date" value="${todayISO()}"></label>
+    </div>
+    <div class="actions"><button class="btn primary block" id="ok">تسجيل البيعة</button></div>
+  `, (body) => {
+    body.querySelector('#ok').onclick = async () => {
+      const price = n($('#d-price', body).value);
+      busy(true);
+      try {
+        const o = await saveRow('orders', null, {
+          order_no: S.orders.reduce((m, x) => Math.max(m, n(x.order_no)), 0) + 1,
+          carrier_id: b.carrier_id || '', batch_id: b.$id,
+          customer_name: $('#d-name', body).value.trim(), customer_phone: $('#d-phone', body).value.trim(),
+          customer_address: $('#d-addr', body).value.trim(), shipment_no: $('#d-ship', body).value.trim(),
+          status: 'delivered', dispatch_date: b.dispatch_date || todayISO(),
+          delivered_date: $('#d-date', body).value || todayISO(), returned_date: '',
+          ship_out_cost: 0, ship_return_cost: 0, notes: '', total: price, created_at: new Date().toISOString()
+        });
+        await saveRow('order_lines', null, { order_id: o.$id, product_id: b.product_id, product_label: productLabel(productById(b.product_id)), qty: 1, unit_price: price });
+        await loadAll(); closeSheet(); route(); toast('تم تسجيل البيعة #' + o.order_no);
+      } catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
+    };
+  });
+}
+
+function returnFromBatch(b) {
+  openSheet('رجوع قطعة للمخزن', `
+    <p class="small muted">القطعة بترجع للمخزن من الإرسالية.</p>
+    <div class="grid2">
+      <label class="field"><span>تاريخ الرجوع</span><input id="r-date" type="date" value="${todayISO()}"></label>
+      <label class="field"><span>اسم العميل (اختياري)</span><input id="r-name"></label>
+    </div>
+    <label class="check-row"><input type="checkbox" id="r-recv" checked><label for="r-recv">وصلت المخزن خلاص</label></label>
+    <div class="actions"><button class="btn primary block" id="ok">تأكيد الرجوع</button></div>
+  `, (body) => {
+    body.querySelector('#ok').onclick = async () => {
+      busy(true);
+      try {
+        const o = await saveRow('orders', null, {
+          order_no: S.orders.reduce((m, x) => Math.max(m, n(x.order_no)), 0) + 1,
+          carrier_id: b.carrier_id || '', batch_id: b.$id,
+          customer_name: $('#r-name', body).value.trim(), customer_phone: '', customer_address: '', shipment_no: '',
+          status: 'returned', dispatch_date: b.dispatch_date || todayISO(),
+          delivered_date: '', returned_date: $('#r-date', body).value || todayISO(),
+          ship_out_cost: 0, ship_return_cost: 0, notes: 'رجوع من إرسالية', total: n(b.unit_price),
+          return_state: $('#r-recv', body).checked ? 'received' : 'transit', created_at: new Date().toISOString()
+        });
+        await saveRow('order_lines', null, { order_id: o.$id, product_id: b.product_id, product_label: productLabel(productById(b.product_id)), qty: 1, unit_price: n(b.unit_price) });
+        await loadAll(); closeSheet(); route(); toast('رجعت للمخزن');
+      } catch (e) { toast('فشل الحفظ', true); } finally { busy(false); }
     };
   });
 }
@@ -216,7 +378,7 @@ ROUTES.settings = (el) => {
   el.querySelector('#clear-demo').onclick = async () => {
     let ids = {};
     try { ids = JSON.parse((S.settings && S.settings.demo_json) || '{}'); } catch (e) { ids = {}; }
-    const order = [['order_lines', ids.order_lines], ['orders', ids.orders], ['stock_ins', ids.stock_ins], ['adjustments', ids.adjustments], ['settlements', ids.settlements], ['products', ids.products], ['carriers', ids.carriers]];
+    const order = [['order_lines', ids.order_lines], ['orders', ids.orders], ['batches', ids.batches], ['stock_ins', ids.stock_ins], ['adjustments', ids.adjustments], ['settlements', ids.settlements], ['products', ids.products], ['carriers', ids.carriers]];
     const total = order.reduce((a, [, list]) => a + ((list || []).length), 0);
     if (!total) return toast('مفيش بيانات عرض', true);
     if (!confirm('مسح بيانات العرض؟ (' + total + ' سجل)')) return;

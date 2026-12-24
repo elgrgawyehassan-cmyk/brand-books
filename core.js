@@ -11,7 +11,7 @@ const Q = Appwrite.Query;
 
 const S = {
   user: null,
-  products: [], stock: [], adj: [], carriers: [], orders: [], lines: [], settlements: [],
+  products: [], stock: [], adj: [], carriers: [], orders: [], lines: [], settlements: [], batches: [],
   settings: null, route: 'home', param: null, loaded: false
 };
 
@@ -61,11 +61,11 @@ async function listAll(table) {
 }
 
 async function loadAll() {
-  const [products, stock, adj, carriers, orders, lines, settlements] = await Promise.all([
+  const [products, stock, adj, carriers, orders, lines, settlements, batches] = await Promise.all([
     listAll('products'), listAll('stock_ins'), listAll('adjustments'),
-    listAll('carriers'), listAll('orders'), listAll('order_lines'), listAll('settlements')
+    listAll('carriers'), listAll('orders'), listAll('order_lines'), listAll('settlements'), listAll('batches')
   ]);
-  Object.assign(S, { products, stock, adj, carriers, orders, lines, settlements });
+  Object.assign(S, { products, stock, adj, carriers, orders, lines, settlements, batches });
   let settings = null;
   try { settings = await tables.getRow(CFG.db, 'settings', 'main'); } catch (e) { settings = null; }
   S.settings = settings || { brand_name: 'Top Zero', currency: 'ج.م', report_title: 'تقرير البراند' };
@@ -158,22 +158,36 @@ function closeSheet() { $('#sheet-root').innerHTML = ''; }
 /* ---------- computed stock ---------- */
 function stockMap() {
   const m = {};
-  const get = (id) => (m[id] = m[id] || { in: 0, adj: 0, dispatched: 0, sold: 0, returned: 0, warehouse: 0, carrier: 0 });
+  const get = (id) => (m[id] = m[id] || { in: 0, adj: 0, dispatched: 0, sold: 0, returned: 0, transit: 0, batchQty: 0, warehouse: 0, carrier: 0 });
   S.stock.forEach(r => { get(r.product_id).in += n(r.qty); });
   S.adj.forEach(r => { get(r.product_id).adj += n(r.qty); });
+  S.batches.forEach(b => { get(b.product_id).batchQty += n(b.qty); });
+  Object.values(m).forEach(g => { g.warehouse = g.in + g.adj - g.batchQty; });
   S.lines.forEach(l => {
     const o = S.orders.find(x => x.$id === l.order_id);
     if (!o) return;
-    const g = get(l.product_id);
-    if (o.status === 'dispatched') g.dispatched += n(l.qty);
-    else if (o.status === 'delivered') g.sold += n(l.qty);
-    else if (o.status === 'returned') g.returned += n(l.qty);
+    const g = get(l.product_id), q = n(l.qty);
+    if (o.status === 'dispatched') { g.dispatched += q; g.warehouse -= q; }
+    else if (o.status === 'delivered') { g.sold += q; if (!o.batch_id) g.warehouse -= q; }
+    else if (o.status === 'returned') {
+      g.returned += q;
+      if ((o.return_state || '') === 'received') g.warehouse += q;
+      else g.transit += q;
+    }
   });
   Object.values(m).forEach(g => {
-    g.warehouse = g.in + g.adj - g.dispatched - g.sold;
-    g.carrier = g.dispatched;
+    g.carrier = g.dispatched + Math.max(0, g.batchQty - g.sold - g.returned);
   });
   return m;
+}
+
+/* ---------- إرساليات ---------- */
+function batchStats(b) {
+  const rows = S.orders.filter(o => o.batch_id === b.$id);
+  const sold = rows.filter(o => o.status === 'delivered').reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  const returned = rows.filter(o => o.status === 'returned').reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  const transit = rows.filter(o => o.status === 'returned' && (o.return_state || '') !== 'received').reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  return { sold, returned, transit, remaining: Math.max(0, n(b.qty) - sold - returned), orders: rows };
 }
 
 /* ---------- boot ---------- */
