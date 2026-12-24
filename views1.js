@@ -2,15 +2,21 @@
 
 ROUTES.home = (el) => {
   const sm = stockMap();
-  const t = todayISO();
-  const todayOrders = S.orders.filter(o => (o.dispatch_date || '') === t);
-  const todayDelivered = S.orders.filter(o => (o.delivered_date || '') === t);
-  const todayReturned = S.orders.filter(o => (o.returned_date || '') === t);
-  const salesToday = todayDelivered.reduce((a, o) => a + orderTotal(o), 0);
-  const piecesToday = todayOrders.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  const wk = new Date(); wk.setDate(wk.getDate() - 6);
+  const from = wk.toISOString().slice(0, 10);
+  const inW = (d) => d && d >= from;
+  const delivered = S.orders.filter(o => inW(o.delivered_date));
+  const returned = S.orders.filter(o => o.status === 'returned' && inW(o.returned_date));
+  const piecesSold = delivered.reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+  const gross = delivered.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
+  const net = gross - returnsValue;
+  const dispatchedPieces = S.batches.filter(b => inW(b.dispatch_date)).reduce((a, b) => a + n(b.qty), 0)
+    + S.orders.filter(o => !o.batch_id && inW(o.dispatch_date)).reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const inWarehouse = Object.values(sm).reduce((a, g) => a + g.warehouse, 0);
   const withCarrier = Object.values(sm).reduce((a, g) => a + g.carrier, 0);
   const soldAll = Object.values(sm).reduce((a, g) => a + g.sold, 0);
+  const transit = Object.values(sm).reduce((a, g) => a + g.transit, 0);
   const recent = [...S.orders].sort((a, b) => n(b.order_no) - n(a.order_no)).slice(0, 4);
   const brand = (S.settings?.brand_name || 'TOP ZERO').toUpperCase();
 
@@ -24,14 +30,14 @@ ROUTES.home = (el) => {
           <div class="hero-date">${new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         </div>
       </div>
-      <span class="chip" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.16)">النهاردة</span>
+      <span class="chip" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.16)">آخر 7 أيام</span>
     </div>
-    <div class="hero-label">مبيعات النهاردة</div>
-    <div class="hero-value">${num(salesToday)} <small>${esc(S.settings?.currency || 'ج.م')}</small></div>
+    <div class="hero-label">مبيعات متسلّمة</div>
+    <div class="hero-value">${num(net)} <small>${esc(S.settings?.currency || 'ج.م')}</small></div>
     <div class="hero-foot">
-      <div class="hero-chip"><b>${todayDelivered.length}</b><span>أوردر متسلّم</span></div>
-      <div class="hero-chip"><b>${piecesToday}</b><span>قطعة خرجت للشحن</span></div>
-      <div class="hero-chip"><b>${todayReturned.length}</b><span>مرتجع</span></div>
+      <div class="hero-chip"><b>${delivered.length}</b><span>أوردر متسلّم · ${piecesSold} قطعة</span></div>
+      <div class="hero-chip"><b>${dispatchedPieces}</b><span>قطعة خرجت للشحن</span></div>
+      <div class="hero-chip"><b>${returned.length}</b><span>مرتجع</span></div>
     </div>
   </div>
 
@@ -44,9 +50,9 @@ ROUTES.home = (el) => {
       <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4h16v-4"/></svg></span>
       إدخال بضاعة
     </button>
-    <button class="tile" data-act="go-stock">
-      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7.5 12 3l9 4.5v9L12 21 3 16.5z"/><path d="M3 7.5 12 12l9-4.5"/></svg></span>
-      المخزون
+    <button class="tile" data-act="go-shipping">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7h10v9H3z"/><path d="M13 10h4l3 3v3h-7z"/></svg></span>
+      إرسالية للشحن
     </button>
     <button class="tile" data-act="go-reports">
       <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg></span>
@@ -60,13 +66,14 @@ ROUTES.home = (el) => {
     <div class="stat"><div class="k">مع الشحن</div><div class="v">${withCarrier}</div></div>
     <div class="stat"><div class="k">متباع</div><div class="v">${soldAll}</div></div>
   </div>
+  ${transit ? `<div class="card tight" style="margin-top:10px"><div class="row between"><span class="chip dispatched">مرتجع في الطريق ${transit}</span><span class="tiny muted">مش محسوب في المخزن</span></div></div>` : ''}
 
   <div class="sec-title"><b>آخر الأوردرات</b><a href="#/orders" class="small muted">الكل</a></div>
   ${recent.length ? recent.map(o => orderRow(o)).join('') : '<div class="empty">مفيش أوردرات لسه — ابدأ بأوردر جديد</div>'}
   `;
   el.querySelector('[data-act="new-order"]').onclick = () => go('#/orders/new');
   el.querySelector('[data-act="new-stock"]').onclick = () => stockInSheet();
-  el.querySelector('[data-act="go-stock"]').onclick = () => go('#/stock');
+  el.querySelector('[data-act="go-shipping"]').onclick = () => go('#/shipping');
   el.querySelector('[data-act="go-reports"]').onclick = () => go('#/reports');
   bindOrderRows(el);
 };
