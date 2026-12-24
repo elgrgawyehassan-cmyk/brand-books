@@ -13,7 +13,8 @@ ROUTES.home = (el) => {
   const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
   const net = gross - returnsValue;
   const dispatchedPieces = S.batches.filter(b => inW(b.dispatch_date)).reduce((a, b) => a + n(b.qty), 0)
-    + S.orders.filter(o => !o.batch_id && inW(o.dispatch_date)).reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+    + S.orders.filter(o => !o.batch_id && o.status !== 'returned' && o.status !== 'cancelled' && inW(o.dispatch_date))
+        .reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const inWarehouse = Object.values(sm).reduce((a, g) => a + g.warehouse, 0);
   const withCarrier = Object.values(sm).reduce((a, g) => a + g.carrier, 0);
   const soldAll = Object.values(sm).reduce((a, g) => a + g.sold, 0);
