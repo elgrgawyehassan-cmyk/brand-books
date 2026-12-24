@@ -33,7 +33,7 @@ function buildReport() {
   const openDelivered = S.orders.filter(o => !!o.delivered_date && !o.settlement_id && inR(o.delivered_date));
   // القطع اللي خرجت للشحن في الفترة (إرساليات + أوردرات مباشرة)
   const batchPieces = S.batches.filter(b => inR(b.dispatch_date)).reduce((a, b) => a + n(b.qty), 0)
-    + S.orders.filter(o => !o.batch_id && o.status !== 'returned' && o.status !== 'cancelled' && inR(o.dispatch_date)).reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
+    + S.orders.filter(o => !o.batch_id && o.status === 'dispatched' && inR(o.dispatch_date)).reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   // شحن المرتجعات المتحمّل على حسابه (من التسويات)
   const settleFees = S.settlements.filter(s => (s.period_to || '') >= from && (s.period_from || '') <= to).reduce((a, s) => a + n(s.fees), 0);
   const received = settleRows.reduce((a, x) => a + x.received, 0);
