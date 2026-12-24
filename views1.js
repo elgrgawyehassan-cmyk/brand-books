@@ -13,7 +13,7 @@ ROUTES.home = (el) => {
   const returnsValue = returned.reduce((a, o) => a + n(o.total || orderTotal(o)), 0);
   const net = gross - returnsValue;
   const dispatchedPieces = S.batches.filter(b => inW(b.dispatch_date)).reduce((a, b) => a + n(b.qty), 0)
-    + S.orders.filter(o => !o.batch_id && o.status !== 'returned' && o.status !== 'cancelled' && inW(o.dispatch_date))
+    + S.orders.filter(o => !o.batch_id && o.status === 'dispatched' && inW(o.dispatch_date))
         .reduce((a, o) => a + orderLines(o.$id).reduce((x, l) => x + n(l.qty), 0), 0);
   const inWarehouse = Object.values(sm).reduce((a, g) => a + g.warehouse, 0);
   const withCarrier = Object.values(sm).reduce((a, g) => a + g.carrier, 0);
@@ -35,7 +35,7 @@ ROUTES.home = (el) => {
       <span class="chip" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.16)">آخر 7 أيام</span>
     </div>
     <div class="hero-label">مبيعات متسلّمة</div>
-    <div class="hero-value">${num(net)} <small>${esc(S.settings?.currency || 'ج.م')}</small></div>
+    <div class="hero-value">${num(gross)} <small>${esc(S.settings?.currency || 'ج.م')}</small></div>
     <div class="hero-foot">
       <div class="hero-chip"><b>${delivered.length}</b><span>أوردر متسلّم · ${piecesSold} قطعة</span></div>
       <div class="hero-chip"><b>${dispatchedPieces}</b><span>قطعة خرجت للشحن</span></div>
