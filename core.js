@@ -27,7 +27,8 @@ const money = (v) => {
   return s.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' ' + (S.settings?.currency || 'ج.م');
 };
 const num = (v) => (Math.round(n(v) * 100) / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const todayISO = () => { const d = new Date(); const p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+const isoOf = (d) => { const p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+const todayISO = () => isoOf(new Date());
 const dstr = (iso) => { if (!iso) return '—'; const d = new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')); return isNaN(d) ? iso : d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const orderTotal = (o) => S.lines.filter(l => l.order_id === o.$id).reduce((a, l) => a + n(l.qty) * n(l.unit_price), 0);

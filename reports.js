@@ -5,7 +5,7 @@ const RPT = { preset: 'month', from: '', to: '', stamp: false, sections: { summa
 function periodRange() {
   const t = todayISO();
   if (RPT.preset === 'today') return { from: t, to: t, label: 'تقرير يوم ' + dstr(t) };
-  if (RPT.preset === 'week') { const d = new Date(); d.setDate(d.getDate() - 6); return { from: d.toISOString().slice(0, 10), to: t, label: 'آخر 7 أيام' }; }
+  if (RPT.preset === 'week') { const d = new Date(); d.setDate(d.getDate() - 6); return { from: isoOf(d), to: t, label: 'آخر 7 أيام' }; }
   if (RPT.preset === 'month') return { from: t.slice(0, 8) + '01', to: t, label: 'شهر ' + dstr(t).slice(3) };
   return { from: RPT.from || t, to: RPT.to || t, label: dstr(RPT.from || t) + ' ← ' + dstr(RPT.to || t) };
 }

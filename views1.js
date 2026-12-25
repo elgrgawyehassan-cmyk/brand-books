@@ -3,7 +3,7 @@
 ROUTES.home = (el) => {
   const sm = stockMap();
   const wk = new Date(); wk.setDate(wk.getDate() - 6);
-  const from = wk.toISOString().slice(0, 10);
+  const from = isoOf(wk);
   const inW = (d) => d && d >= from;
   const delivered = S.orders.filter(o => inW(o.delivered_date));
   const returned = S.orders.filter(o => o.status === 'returned' && inW(o.returned_date));
